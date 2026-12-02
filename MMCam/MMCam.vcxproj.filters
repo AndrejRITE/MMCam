@@ -81,6 +81,9 @@
     <ClInclude Include="PostprocessingAlgorithms.h">
       <Filter>Header Files\OtherHeaders</Filter>
     </ClInclude>
+    <ClInclude Include="SpotAnalysis.h">
+      <Filter>Header Files\OtherHeaders</Filter>
+    </ClInclude>
     <ClInclude Include="SerialPortCommunication.h">
       <Filter>Header Files\OtherHeaders</Filter>
     </ClInclude>

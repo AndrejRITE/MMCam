@@ -4626,26 +4626,6 @@ auto cMain::OnFWHMButton(wxCommandEvent& evt) -> void
 	(
 		currState
 	);
-
-	// Enable Focus Center Displaying
-	{
-		currID = MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FOCUS_CENTER_DISPLAYING;
-
-		if (!currState)
-		{
-			m_MenuBar->menu_tools->Check(currID, currState);
-			m_VerticalToolBar->tool_bar->ToggleTool(currID, currState);
-
-			m_IsFocusCenterChecked = currState;
-			m_CamPreview->ActivateFocusCenterDisplaying
-			(
-				currState
-			);
-		}
-
-		m_MenuBar->menu_tools->Enable(currID, currState);
-		m_VerticalToolBar->tool_bar->EnableTool(currID, currState);
-	}
 }
 
 auto cMain::OnGridMeshButton(wxCommandEvent& evt) -> void
@@ -6345,7 +6325,8 @@ auto cMain::OnOpen(wxCommandEvent& evt) -> void
 
 #ifdef _DEBUG
 	//filePath = ".\\src\\dbg_fld\\goodSmooth.tif";
-	filePath = ".\\src\\dbg_fld\\black_6252x4176.tif";
+	//filePath = ".\\src\\dbg_fld\\black_6252x4176.tif";
+	filePath = "D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_01_09H_48M_52S_150000us_1A_8_910_2A_0_000.tif";
 	//filePath = ".\\src\\dbg_fld\\badSmooth.tif";
 	//filePath = ".\\src\\dbg_fld\\ss_14H_01M_23S_1500000us.tif";
 #else
@@ -6465,8 +6446,9 @@ auto cMain::OnOpen(wxCommandEvent& evt) -> void
 	m_MenuBar->menu_tools->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_GRID_MESH_DISPLAYING, true);
 	m_MenuBar->menu_tools->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_ANNULUS_DISPLAYING, true);
 	m_MenuBar->menu_tools->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FWHM_DISPLAYING, true);
+	m_MenuBar->menu_tools->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FOCUS_CENTER_DISPLAYING, true);
 	m_VerticalToolBar->tool_bar->Enable();
-	m_VerticalToolBar->tool_bar->EnableTool(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FOCUS_CENTER_DISPLAYING, false);
+	m_VerticalToolBar->tool_bar->EnableTool(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FOCUS_CENTER_DISPLAYING, true);
 }
 
 auto cMain::OnSave(wxCommandEvent& evt) -> void
@@ -11058,6 +11040,7 @@ auto cMain::EnableControlsAfterSuccessfulCameraInitialization() -> void
 	m_MenuBar->submenu_intensity_profile->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_CROSSHAIR, enableWidget);
 
 	m_MenuBar->menu_tools->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FWHM_DISPLAYING, enableWidget);
+	m_MenuBar->menu_tools->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FOCUS_CENTER_DISPLAYING, enableWidget);
 	m_MenuBar->menu_tools->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_GRID_MESH_DISPLAYING, enableWidget);
 	m_MenuBar->menu_tools->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_CIRCLE_MESH_DISPLAYING, enableWidget);
 	m_MenuBar->menu_tools->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_ANNULUS_DISPLAYING, enableWidget);
@@ -11073,8 +11056,7 @@ auto cMain::EnableControlsAfterSuccessfulCameraInitialization() -> void
 
 	m_OutDirBtn->Enable(enableWidget);
 	
-	if (!m_VerticalToolBar->tool_bar->GetToolState(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FOCUS_CENTER_DISPLAYING))
-		m_VerticalToolBar->tool_bar->EnableTool(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FOCUS_CENTER_DISPLAYING, false);
+	m_VerticalToolBar->tool_bar->EnableTool(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FOCUS_CENTER_DISPLAYING, enableWidget);
 
 	// ROI
 	m_CameraROIToolsControls->EnableAllControls(true);
@@ -11717,6 +11699,8 @@ wxThread::ExitCode WorkerThread::Entry()
 	m_CameraControl->SetExposureTime(m_ExposureUS);
 	m_HorizontalFWHMData = std::make_unique<double[]>(m_FirstAxis->step_number);
 	m_VerticalFWHMData = std::make_unique<double[]>(m_FirstAxis->step_number);
+	m_HEWData = std::make_unique<double[]>(m_FirstAxis->step_number);
+	m_SpotResults.assign(m_FirstAxis->step_number, SpotAnalysis::Result{});
 	m_FirstAxisPositionsData = std::make_unique<float[]>(m_FirstAxis->step_number);
 
 	const auto checkingInterval = m_ExposureUS / 3;
@@ -11867,6 +11851,18 @@ wxThread::ExitCode WorkerThread::Entry()
 
 		auto bmpSize = wxSize(1920, 1080);
 
+		// Best focus = minimum of a parabola fitted to the half-energy width
+		const double bestIndex = FindBestFocusIndex(m_HEWData.get(), m_FirstAxis->step_number);
+		wxString bestFocusText{};
+		if (bestIndex >= 0.0)
+		{
+			const int i0 = std::clamp((int)std::floor(bestIndex), 0, m_FirstAxis->step_number - 1);
+			const int i1 = std::min(i0 + 1, m_FirstAxis->step_number - 1);
+			const double t = bestIndex - i0;
+			const double z = m_FirstAxisPositionsData[i0] + t * (m_FirstAxisPositionsData[i1] - m_FirstAxisPositionsData[i0]);
+			bestFocusText = wxString::Format("Best focus (parabolic fit of HEW): %s = %.*f mm", AxisNameToString(m_FirstAxis->axis_number).c_str(), m_DecimalDigits, z);
+		}
+
 		auto bmp = CreateGraph
 		(
 			m_HorizontalFWHMData.get(),
@@ -11875,8 +11871,11 @@ wxThread::ExitCode WorkerThread::Entry()
 			m_FirstAxis->step_number,
 			bmpSize.GetWidth(), bmpSize.GetHeight(),
 			"Measurement Number [-]",
-			"FWHM [um]",
-			timestamp
+			"FWHM / HEW [um]",
+			timestamp,
+			m_HEWData.get(),
+			bestIndex,
+			bestFocusText
 		);
 
 		SaveGraph(bmp, measurementFileName.GetFullPath());
@@ -11952,39 +11951,66 @@ auto WorkerThread::SaveImage
 
 auto WorkerThread::CalculateFWHM
 (
-	unsigned short* dataPtr, 
+	unsigned short* dataPtr,
 	const int& imgWidth,
 	const int& imgHeight,
 	const int& stepNumber
 ) -> bool
 {
 	if (!m_AliveOrDeadThread || !m_AliveOrDeadThread->load()) return false;
-	auto horizontalSumArray = std::make_unique<unsigned int[]>(imgWidth);
-	auto verticalSumArray = std::make_unique<unsigned int[]>(imgHeight);
+	if (stepNumber < 0 || stepNumber >= static_cast<int>(m_SpotResults.size())) return false;
 
-	PostprocessingAlgorithms::CalculateSumVertically(dataPtr, imgWidth, imgHeight, horizontalSumArray.get());
-	m_VerticalFWHMData[stepNumber] = PostprocessingAlgorithms::CalculateVerticalFWHM
-		(
-			dataPtr,
-			horizontalSumArray.get(), 
-			imgWidth,
-			imgHeight
-		);
-	m_VerticalFWHMData[stepNumber] = m_VerticalFWHMData[stepNumber] == - 1.0 ? 0.0 : m_VerticalFWHMData[stepNumber];
-	m_VerticalFWHMData[stepNumber] *= m_PixelSizeUM;
+	// Saturation level of the processed data: 12-bit cameras stop at 4095
+	unsigned short maxValue = 0;
+	{
+		const size_t n = static_cast<size_t>(imgWidth) * imgHeight;
+		for (size_t i = 0; i < n; i += 7) maxValue = std::max(maxValue, dataPtr[i]);
+	}
+	const unsigned saturation = maxValue <= 4095 ? 4095u : maxValue <= 16383 ? 16383u : 65535u;
 
-	PostprocessingAlgorithms::CalculateSumHorizontally(dataPtr, imgWidth, imgHeight, verticalSumArray.get());
-	m_HorizontalFWHMData[stepNumber] = PostprocessingAlgorithms::CalculateHorizontalFWHM
-		(
-			dataPtr,
-			verticalSumArray.get(), 
-			imgWidth,
-			imgHeight
-		);
-	m_HorizontalFWHMData[stepNumber] = m_HorizontalFWHMData[stepNumber] == - 1.0 ? 0.0 : m_HorizontalFWHMData[stepNumber];
-	m_HorizontalFWHMData[stepNumber] *= m_PixelSizeUM;
+	const auto result = SpotAnalysis::Analyze(dataPtr, imgWidth, imgHeight, saturation);
+	m_SpotResults[stepNumber] = result;
 
+	// Pixel size of the binned frames (the old code ignored binning)
+	const double um = UmPerProcessedPixel();
+	m_HorizontalFWHMData[stepNumber] = result.valid && result.fwhmXValid ? result.fwhmX * um : 0.0;
+	m_VerticalFWHMData[stepNumber] = result.valid && result.fwhmYValid ? result.fwhmY * um : 0.0;
+	m_HEWData[stepNumber] = result.valid ? result.hew * um : 0.0;
 	return true;
+}
+
+auto WorkerThread::FindBestFocusIndex(const double* hew, unsigned int count) -> double
+{
+	if (!hew || count < 3) return -1.0;
+
+	int best = -1;
+	for (unsigned i = 0; i < count; ++i)
+		if (hew[i] > 0.0 && (best < 0 || hew[i] < hew[best])) best = static_cast<int>(i);
+	if (best < 0) return -1.0;
+	if (best == 0 || best == static_cast<int>(count) - 1) return best; // minimum at the scan edge
+
+	// Least-squares parabola through up to 2 valid points on each side of the minimum
+	double sx = 0, sx2 = 0, sx3 = 0, sx4 = 0, sy = 0, sxy = 0, sx2y = 0; int n = 0;
+	for (int i = std::max(0, best - 2); i <= std::min(static_cast<int>(count) - 1, best + 2); ++i)
+	{
+		if (hew[i] <= 0.0) continue;
+		const double x = i - best, y = hew[i];
+		sx += x; sx2 += x * x; sx3 += x * x * x; sx4 += x * x * x * x;
+		sy += y; sxy += x * y; sx2y += x * x * y; ++n;
+	}
+	if (n < 3) return best;
+
+	// Solve [sx4 sx3 sx2; sx3 sx2 sx; sx2 sx n] [a b c] = [sx2y sxy sy]
+	const double m[3][4] = { { sx4, sx3, sx2, sx2y }, { sx3, sx2, sx, sxy }, { sx2, sx, double(n), sy } };
+	auto det3 = [](double a, double b, double c, double d, double e, double f, double g, double h, double k)
+		{ return a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g); };
+	const double D = det3(m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]);
+	if (std::abs(D) < 1e-12) return best;
+	const double a = det3(m[0][3], m[0][1], m[0][2], m[1][3], m[1][1], m[1][2], m[2][3], m[2][1], m[2][2]) / D;
+	const double b = det3(m[0][0], m[0][3], m[0][2], m[1][0], m[1][3], m[1][2], m[2][0], m[2][3], m[2][2]) / D;
+	if (a <= 0.0) return best; // not a minimum
+	const double offset = std::clamp(-b / (2.0 * a), -1.0, 1.0);
+	return best + offset;
 }
 
 wxBitmap WorkerThread::CreateGraph
@@ -11997,7 +12023,10 @@ wxBitmap WorkerThread::CreateGraph
 	int height,
 	const wxString& xAxisLabel,
 	const wxString& leftYAxisLabel,
-	const wxString& timestamp
+	const wxString& timestamp,
+	const double* const hewData,
+	const double bestFocusIndex,
+	const wxString& bestFocusText
 )
 {
 	wxBitmap bitmap(width, height);
@@ -12020,6 +12049,7 @@ wxBitmap WorkerThread::CreateGraph
 
 	wxColour leftAxisColour = wxColour(163, 73, 164);
 	wxColour rightAxisColour = wxColour(255, 127, 39);
+	wxColour hewColour = wxColour(0, 140, 90);
 	wxColour horizontalAxisColour = wxColour(0, 0, 0);
 	wxColour cellColour = wxColour(90, 90, 90, 80);
 	wxColour axisColour = wxColour(0, 162, 232, 64);
@@ -12178,6 +12208,8 @@ wxBitmap WorkerThread::CreateGraph
 	
 	//minGlobalValue = std::min(*minmaxHorizontalValues.first, *minmaxVerticalValues.first);
 	maxGlobalValue = std::max(*minmaxHorizontalValues.second, *minmaxVerticalValues.second);
+	if (hewData)
+		maxGlobalValue = std::max(maxGlobalValue, *std::max_element(hewData, hewData + dataSize));
 
 	// Scaling minmaxGlobalValues
 	//minGlobalValue = std::floor((minGlobalValue - 0.1 * (maxGlobalValue - minGlobalValue)) * 10.0) / 10.0;
@@ -12284,8 +12316,10 @@ wxBitmap WorkerThread::CreateGraph
 #endif // DRAW_NORMALDISTRIBUTION
 
 	// Checking if data are all zeroes
-	auto horDataSum = std::accumulate(horizontalFWHMData, &horizontalFWHMData[dataSize - 1], 0.0);
-	if (horDataSum == 0.0)
+	auto horDataSum = std::accumulate(horizontalFWHMData, horizontalFWHMData + dataSize, 0.0) +
+		std::accumulate(verticalFWHMData, verticalFWHMData + dataSize, 0.0) +
+		(hewData ? std::accumulate(hewData, hewData + dataSize, 0.0) : 0.0);
+	if (horDataSum == 0.0 || maxGlobalValue <= minGlobalValue)
 	{
 		dc.SelectObject(wxNullBitmap);
 		return bitmap;
@@ -12315,6 +12349,15 @@ wxBitmap WorkerThread::CreateGraph
 		y1 = graphRect.GetBottom() - (verticalFWHMData[i] - minGlobalValue) * graphRect.GetHeight() / (maxGlobalValue - minGlobalValue);
 		y2 = graphRect.GetBottom() - (verticalFWHMData[i + 1] - minGlobalValue) * graphRect.GetHeight() / (maxGlobalValue - minGlobalValue);
 		dc.DrawLine(x1, y1, x2, y2);
+
+		// Half-energy width (diameter holding 50 % of the spot's signal)
+		if (hewData)
+		{
+			dc.SetPen(wxPen(hewColour, curveSize));
+			y1 = graphRect.GetBottom() - (hewData[i] - minGlobalValue) * graphRect.GetHeight() / (maxGlobalValue - minGlobalValue);
+			y2 = graphRect.GetBottom() - (hewData[i + 1] - minGlobalValue) * graphRect.GetHeight() / (maxGlobalValue - minGlobalValue);
+			dc.DrawLine(x1, y1, x2, y2);
+		}
 
 		//// Highlighting the best value
 		//if (m_MaxElementDuringCapturing == countData[i])
@@ -12353,6 +12396,29 @@ wxBitmap WorkerThread::CreateGraph
 			graphRect.GetRight() - widthText - 5,
 			finishDrawTextY + 5
 		);
+
+		if (hewData)
+		{
+			dc.SetTextForeground(hewColour);
+			currTextValue = wxString("HEW");
+			widthText = dc.GetTextExtent(currTextValue).GetWidth();
+			dc.DrawText(currTextValue, graphRect.GetRight() - widthText - 5, finishDrawTextY + 10 + heightText);
+		}
+	}
+
+	// Best focus marker
+	if (bestFocusIndex >= 0.0 && dataSize > 1)
+	{
+		const int bx = graphRect.GetLeft() + static_cast<int>(bestFocusIndex * graphRect.GetWidth() / (dataSize - 1));
+		dc.SetPen(wxPen(hewColour, 2, wxPENSTYLE_SHORT_DASH));
+		dc.DrawLine(bx, graphRect.GetTop(), bx, graphRect.GetBottom());
+		if (!bestFocusText.empty())
+		{
+			dc.SetTextForeground(hewColour);
+			const auto ts = dc.GetTextExtent(bestFocusText);
+			const int tx = std::clamp(bx + 8, graphRect.GetLeft() + 4, graphRect.GetRight() - ts.GetWidth() - 4);
+			dc.DrawText(bestFocusText, tx, graphRect.GetTop() + 6);
+		}
 	}
 
 	// Placing an Exposure value
@@ -12419,11 +12485,11 @@ auto WorkerThread::SaveGraph
 
 auto WorkerThread::SaveFWHMTXTData
 (
-	const wxString& filePath, 
+	const wxString& filePath,
 	const size_t dataSize,
-	const double* horizontalFWHMData, 
-	const double* verticalFWHMData, 
-	const float* firstAxisData, 
+	const double* horizontalFWHMData,
+	const double* verticalFWHMData,
+	const float* firstAxisData,
 	const float* secondAxisData
 ) -> void
 {
@@ -12431,14 +12497,27 @@ auto WorkerThread::SaveFWHMTXTData
 
 	if (!file.is_open()) return;
 
-	// Write Header
+	const double um = UmPerProcessedPixel();
+	const bool haveSpots = m_SpotResults.size() >= dataSize;
+
+	// Header: the original columns first, then the full spot analysis
 	file << "First Axis Position [mm]" << '\t';
 
 	if (secondAxisData)
 		file << "Second Axis Position [mm]" << '\t';
 
 	file << "Horizontal FWHM [um]" << '\t';
-	file << "Vertical FWHM [um]" << '\n';
+	file << "Vertical FWHM [um]";
+	if (haveSpots)
+	{
+		file << '\t' << "HEW (EE50 diameter) [um]" << '\t' << "EE80 diameter [um]"
+			<< '\t' << "D4sigma X [um]" << '\t' << "D4sigma Y [um]"
+			<< '\t' << "Centroid X [px]" << '\t' << "Centroid Y [px]"
+			<< '\t' << "Ellipticity" << '\t' << "Peak above background [counts]"
+			<< '\t' << "Background [counts]" << '\t' << "Noise [counts]" << '\t' << "SNR"
+			<< '\t' << "Integrated signal [counts]" << '\t' << "Saturated pixels" << '\t' << "Note";
+	}
+	file << '\n';
 
 	for (auto i{ 0 }; i < dataSize; ++i)
 	{
@@ -12448,7 +12527,31 @@ auto WorkerThread::SaveFWHMTXTData
 			file << secondAxisData[i] << '\t';
 
 		file << horizontalFWHMData[i] << '\t';
-		file << verticalFWHMData[i] << '\n';
+		file << verticalFWHMData[i];
+		if (haveSpots)
+		{
+			const auto& r = m_SpotResults[i];
+			file << '\t' << r.hew * um << '\t' << r.ee80 * um
+				<< '\t' << r.d4SigmaX * um << '\t' << r.d4SigmaY * um
+				<< '\t' << r.centroidX << '\t' << r.centroidY
+				<< '\t' << r.ellipticity << '\t' << r.peak
+				<< '\t' << r.background << '\t' << r.noise << '\t' << r.snr
+				<< '\t' << r.integrated << '\t' << r.saturatedPixels << '\t' << r.status;
+		}
+		file << '\n';
+	}
+
+	if (haveSpots && m_HEWData)
+	{
+		const double bestIndex = FindBestFocusIndex(m_HEWData.get(), static_cast<unsigned>(dataSize));
+		if (bestIndex >= 0.0)
+		{
+			const int i0 = std::clamp((int)std::floor(bestIndex), 0, (int)dataSize - 1);
+			const int i1 = std::min(i0 + 1, (int)dataSize - 1);
+			const double z = firstAxisData[i0] + (bestIndex - i0) * (firstAxisData[i1] - firstAxisData[i0]);
+			file << "# Best focus (parabolic fit of HEW): " << z << " mm" << '\n';
+		}
+		file << "# Pixel size used: " << um << " um per (binned) pixel" << '\n';
 	}
 	file.close();  // Close the file
 }

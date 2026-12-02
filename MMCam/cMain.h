@@ -2582,8 +2582,15 @@ private:
 		int height,
 		const wxString& xAxisLabel,
 		const wxString& leftYAxisLabel,
-		const wxString& timestamp
+		const wxString& timestamp,
+		const double* const hewData = nullptr,
+		const double bestFocusIndex = -1.0,
+		const wxString& bestFocusText = wxEmptyString
 	);
+
+	/// Best focus from the HEW curve: a parabola through the minimum and its neighbours.
+	/// Returns the (fractional) step index, or -1 when there are not enough valid points.
+	static auto FindBestFocusIndex(const double* hew, unsigned int count) -> double;
 
 	auto SaveGraph
 	(
@@ -2600,6 +2607,9 @@ private:
 		const float* firstAxisData, 
 		const float* secondAxisData = nullptr
 	) -> void;
+
+	/// Micrometres per pixel of the processed (binned) frames
+	auto UmPerProcessedPixel() const -> double { return m_PixelSizeUM * std::max<int>(1, m_Binning); }
 
 
 	auto PrepareFileName
@@ -2659,8 +2669,10 @@ private:
 	MainFrameVariables::AxisMeasurement* m_FirstAxis{}, * m_SecondAxis{};
 	int m_DecimalDigits{ 3 };
 
-	// FWHM
+	// FWHM / spot analysis of every step (values in um, 0 = not measurable)
 	std::unique_ptr<double[]> m_HorizontalFWHMData{}, m_VerticalFWHMData{};
+	std::unique_ptr<double[]> m_HEWData{};
+	std::vector<SpotAnalysis::Result> m_SpotResults{};
 	std::unique_ptr<float[]> m_FirstAxisPositionsData{};
 	double m_PixelSizeUM{};
 };

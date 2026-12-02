@@ -6,6 +6,7 @@
 #include "wx/dcbuffer.h"
 #include "wx/graphics.h"
 #include "wx/tglbtn.h"
+#include "wx/timer.h"
 #include "MaterialDesign/wxMaterialDesignArtProvider.hpp"
 
 #include <iostream>
@@ -19,6 +20,7 @@
 #include <opencv2/opencv.hpp>
 
 #include "PostprocessingAlgorithms.h"
+#include "SpotAnalysis.h"
 
 #include "cPreviewTools.h"
 
@@ -357,8 +359,10 @@ private:
 	/// Resamples the image into m_ScreenBitmap for the given canvas rectangle and zoom.
 	void CreateScreenBitmap(const wxRect& screenRect, const double k);
 	void DrawCameraCapturedImage(wxDC& dc);
-	auto DrawFWHMValues(wxGraphicsContext* gc_) -> void;
-	auto DrawHEWValues(wxGraphicsContext* gc_) -> void;
+	/* Spot analysis (FWHM / focus): card with the results, FWHM bars and focus overlay */
+	auto DrawSpotAnalysisCard(wxGraphicsContext* gc) -> void;
+	auto DrawFWHMMarkers(wxGraphicsContext* gc) -> void;
+	auto DrawSpotOverlay(wxGraphicsContext* gc) -> void;
 
 	auto DrawGridMesh(wxGraphicsContext* gc_) -> void;
 	auto DrawCircleMesh(wxGraphicsContext* gc_) -> void;
@@ -374,11 +378,6 @@ private:
 
 	auto DrawScaleBar(wxGraphicsContext* gc_) -> void;
 	
-	auto DrawHEWCircle(wxGraphicsContext* gc_) -> void;
-	auto DrawSpotCroppedWindow(wxGraphicsContext* gc_) -> void;
-	auto DrawSumLines(wxGraphicsContext* gc_) -> void;
-	auto DrawHorizontalSumLine(wxGraphicsContext* gc_) -> void;
-	auto DrawVerticalSumLine(wxGraphicsContext* gc_) -> void;
 	auto DrawActualImageSize(wxGraphicsContext* gc_) -> void;
 	auto DrawEmptyState(wxGraphicsContext* gc) -> void;
 	/// Bottom edge of the badges stacked in the top-left corner (FPS, HEW, ...), reset on every paint
@@ -442,8 +441,11 @@ private:
 	auto OnKeyPressed(wxKeyEvent& evt) -> void;
 	auto OnKeyReleased(wxKeyEvent& evt) -> void;
 
-	auto CalculateFWHM() -> void;
-	auto CalculateHEW() -> void;
+	/// Runs the spot analysis on the current frame (when FWHM or Focus Center is shown)
+	auto RunSpotAnalysis() -> void;
+	/// Micrometres per displayed image pixel (pixel size x binning), 0 if unknown
+	auto UmPerImagePixel() const -> double;
+	auto CopySpotAnalysisToClipboard() -> bool;
 
 	template<typename Func>
 	void ForEachPixelInAnnulus(const CameraPreviewVariables::Annulus& annulus, Func&& callback);
@@ -506,12 +508,9 @@ private:
 
 	// FWHM
 	bool m_DisplayFWHM{};
-	std::unique_ptr<unsigned int[]> m_HorizontalSumArray{}, m_VerticalSumArray{};
-	int m_HorizontalFWHM_PX{ -1 }, m_VerticalFWHM_PX{ -1 };
-	unsigned int m_HorizontalWorstSum{}, m_HorizonalBestSum{};
-	unsigned int m_VerticalWorstSum{}, m_VerticalBestSum{};
-	unsigned int m_MinValueInData{};
-	int m_HorizontalMiddleFWHMPosPixel{}, m_VerticalMiddleFWHMPosPixel{};
+	SpotAnalysis::Result m_Spot{};
+	wxLongLong m_SpotCopiedAt{};   ///< time of the last Ctrl+C, for the "Copied" confirmation
+	wxTimer m_SpotCopiedTimer{};
 	double m_PixelSizeUM{}, m_CropSizeMM{};
 	int m_ROIWindowWidth{};
 
@@ -523,7 +522,6 @@ private:
 	bool m_DisplayFocusCenter{};
 	bool m_DisplayCrossHair{};
 
-	int m_HEWDiameter{};
 
 	CameraPreviewVariables::ImageDataTypes m_ImageDataType{};
 

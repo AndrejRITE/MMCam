@@ -1,5 +1,7 @@
 #include "cCamPreview.h"
 
+#include <wx/clipbrd.h>
+
 BEGIN_EVENT_TABLE(cCamPreview, wxPanel)
 	EVT_PAINT(cCamPreview::PaintEvent)
 	EVT_SIZE(cCamPreview::OnSize)
@@ -52,11 +54,7 @@ auto cCamPreview::ActivateCrossHairDisplaying(bool activate) -> void
 auto cCamPreview::ActivateFWHMDisplaying(bool activate) -> void
 {
 	m_DisplayFWHM = activate;
-	if (activate)
-	{
-		CalculateFWHM();
-		CalculateHEW();
-	}
+	if (activate) RunSpotAnalysis();
 
 	Refresh();
 }
@@ -64,6 +62,7 @@ auto cCamPreview::ActivateFWHMDisplaying(bool activate) -> void
 auto cCamPreview::ActivateFocusCenterDisplaying(bool activate) -> void
 {
 	m_DisplayFocusCenter = activate;
+	if (activate) RunSpotAnalysis();
 	Refresh();
 }
 
@@ -191,12 +190,9 @@ void cCamPreview::UpdateImageParameters(const wxSize oldImageSize)
 		}
 	}
 
-	// FWHM
-	if (m_DisplayFWHM)
-	{
-		CalculateFWHM();
-		CalculateHEW();
-	}
+	// Spot analysis for FWHM / Focus Center
+	if (m_DisplayFWHM || m_DisplayFocusCenter)
+		RunSpotAnalysis();
 
 	m_IsImageSet = true;
 	m_IsGraphicsBitmapSet = false;
@@ -275,8 +271,6 @@ auto cCamPreview::SetCameraCapturedImage
 	{
 		m_ImageData.reset(); // free the old frame before allocating a new one (large sensors)
 		m_ImageData = std::make_unique<unsigned short[]>(readDataSize);
-		m_HorizontalSumArray = std::make_unique<unsigned int[]>(m_ImageSize.GetWidth());
-		m_VerticalSumArray = std::make_unique<unsigned int[]>(m_ImageSize.GetHeight());
 	}
 
 	memcpy(m_ImageData.get(), data_ptr, sizeof(unsigned short) * readDataSize);
@@ -1258,6 +1252,22 @@ auto cCamPreview::DrawImageStatistics(wxGraphicsContext* gc) -> void
 
 auto cCamPreview::OnKeyPressed(wxKeyEvent& evt) -> void
 {
+	// Ctrl+C: copy the spot analysis as tab-separated text (pastes into Excel / Origin)
+	if (evt.ControlDown() && !evt.AltDown() && (evt.GetKeyCode() == 'C' || evt.GetKeyCode() == 3) &&
+		(m_DisplayFWHM || m_DisplayFocusCenter) && CopySpotAnalysisToClipboard())
+	{
+		m_SpotCopiedAt = wxGetLocalTimeMillis();
+		if (!m_SpotCopiedTimer.GetOwner())
+		{
+			// Repaint once the "Copied" confirmation has expired
+			m_SpotCopiedTimer.SetOwner(this);
+			Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Refresh(false); }, m_SpotCopiedTimer.GetId());
+		}
+		m_SpotCopiedTimer.StartOnce(2100);
+		Refresh(false);
+		return;
+	}
+
 	/* Ctrl */
 	if (evt.ControlDown() && !evt.AltDown() && !evt.ShiftDown() && evt.GetKeyCode() == WXK_CONTROL)
 	{
@@ -1283,126 +1293,66 @@ auto cCamPreview::OnKeyReleased(wxKeyEvent& evt) -> void
 		evt.Skip(); // Allow other event handlers to process the event
 }
 
-auto cCamPreview::CalculateFWHM() -> void
+auto cCamPreview::RunSpotAnalysis() -> void
 {
-	unsigned int minValueInHorizontalData{}, minValueInVerticalData{};
-	// Create threads for horizontal and vertical calculations
-	std::thread verticalThread([&]()
-		{
-			try 
-			{
-				PostprocessingAlgorithms::CalculateSumVertically
-				(
-					m_ImageData.get(),
-					m_ImageSize.GetWidth(),
-					m_ImageSize.GetHeight(),
-					m_HorizontalSumArray.get()
-				);
-
-				LOG("CalculatedSumVertically: " + wxString(__FUNCSIG__));
-
-				m_VerticalFWHM_PX = PostprocessingAlgorithms::CalculateVerticalFWHM
-				(
-					m_ImageData.get(),
-					m_HorizontalSumArray.get(),
-					m_ImageSize.GetWidth(),
-					m_ImageSize.GetHeight(),
-					&m_HorizontalWorstSum,
-					&m_HorizonalBestSum,
-					&m_VerticalMiddleFWHMPosPixel,
-					&minValueInVerticalData
-				);
-			}
-			catch (const std::exception& e) 
-			{
-				LOG("Exception in vertical thread: " + wxString(e.what()));
-			}
-		});
-
-	std::thread horizontalThread([&]()
-		{
-			try 
-			{
-				PostprocessingAlgorithms::CalculateSumHorizontally
-				(
-					m_ImageData.get(),
-					m_ImageSize.GetWidth(),
-					m_ImageSize.GetHeight(),
-					m_VerticalSumArray.get()
-				);
-
-				LOG("CalculatedSumHorizontally: " + wxString(__FUNCSIG__));
-
-				m_HorizontalFWHM_PX = PostprocessingAlgorithms::CalculateHorizontalFWHM
-				(
-					m_ImageData.get(),
-					m_VerticalSumArray.get(),
-					m_ImageSize.GetWidth(),
-					m_ImageSize.GetHeight(),
-					&m_VerticalWorstSum,
-					&m_VerticalBestSum,
-					&m_HorizontalMiddleFWHMPosPixel,
-					&minValueInHorizontalData
-				);
-			}
-			catch (const std::exception& e) 
-			{
-				LOG("Exception in vertical thread: " + wxString(e.what()));
-			}
-		});
-
-	// Wait for both threads to complete execution
-	horizontalThread.join();
-	verticalThread.join();
-
-	m_MinValueInData = (minValueInHorizontalData + minValueInVerticalData) / 2;
-
-#ifdef _DEBUG
-	// Exporting Horizontal Sum Data
+	if (!HasImage())
 	{
-		auto flags = std::ios::binary;
-
-		const auto fileName = "horizontalSum.txt";
-		std::ofstream ofs(fileName, flags);
-		if (!ofs)
-			throw std::runtime_error("Failed to open file for writing.");
-
-		for (auto i{ 0 }; i < m_ImageSize.GetWidth(); ++i)
-			ofs << m_HorizontalSumArray[i] << '\n';
-
-		ofs.close();
+		m_Spot = {};
+		return;
 	}
 
-	// Exporting Vertical Sum Data
-	{
-		auto flags = std::ios::binary;
+	// Saturation level: the camera's bit depth, or the container's for a file whose values
+	// stop at 4095 / 16383 (12- or 14-bit data stored as 16-bit)
+	unsigned saturation = m_ImageDataType == CameraPreviewVariables::ImageDataTypes::RAW_12BIT ? 4095u : 65535u;
+	if (saturation == 65535u && m_LastStats.valid)
+		saturation = m_LastStats.maxV <= 4095 ? 4095u : m_LastStats.maxV <= 16383 ? 16383u : 65535u;
 
-		const auto fileName = "verticalSum.txt";
-		std::ofstream ofs(fileName, flags);
-		if (!ofs)
-			throw std::runtime_error("Failed to open file for writing.");
-
-		for (auto i{ 0 }; i < m_ImageSize.GetHeight(); ++i)
-			ofs << m_VerticalSumArray[i] << '\n';
-
-		ofs.close();
-	}
-#endif // _DEBUG
+	m_Spot = SpotAnalysis::Analyze(m_ImageData.get(), m_ImageSize.GetWidth(), m_ImageSize.GetHeight(), saturation);
 }
 
-auto cCamPreview::CalculateHEW() -> void
+auto cCamPreview::UmPerImagePixel() const -> double
 {
-	m_HEWDiameter = PostprocessingAlgorithms::CalculateHEWRadius
-	(
-		m_ImageData.get(),
-		m_ImageSize.GetWidth(),
-		m_ImageSize.GetHeight(),
-		m_HorizontalMiddleFWHMPosPixel,
-		m_VerticalMiddleFWHMPosPixel,
-		m_MinValueInData
-	);
+	if (m_PixelSizeUM <= 0.0 || m_ImageSize.GetWidth() <= 0) return 0.0;
+	const double binFactor = m_SensorSize.GetWidth() > 0
+		? static_cast<double>(m_SensorSize.GetWidth()) / m_ImageSize.GetWidth()
+		: 1.0;
+	return m_PixelSizeUM * binFactor;
+}
 
-	m_HEWDiameter *= 2;
+auto cCamPreview::CopySpotAnalysisToClipboard() -> bool
+{
+	if (!m_Spot.valid) return false;
+	const auto& r = m_Spot;
+	const double um = UmPerImagePixel();
+
+	auto line = [](const wxString& name, double px, double umPerPx)
+		{
+			wxString t = name + wxString::Format("\t%.3f\tpx", px);
+			if (umPerPx > 0.0) t += wxString::Format("\t%.3f\tum", px * umPerPx);
+			return t + "\n";
+		};
+
+	wxString text = "MMCam spot analysis\n";
+	if (um > 0.0) text += wxString::Format("Pixel size\t%.4f\tum\n", um);
+	text += line("FWHM X", r.fwhmXValid ? r.fwhmX : NAN, um);
+	text += line("FWHM Y", r.fwhmYValid ? r.fwhmY : NAN, um);
+	text += line("D4sigma X", r.d4SigmaX, um);
+	text += line("D4sigma Y", r.d4SigmaY, um);
+	text += line("D4sigma major", r.d4SigmaMajor, um);
+	text += line("D4sigma minor", r.d4SigmaMinor, um);
+	text += line("HEW (EE50 diameter)", r.hew, um);
+	text += line("EE80 diameter", r.ee80, um);
+	text += wxString::Format("Centroid X\t%.3f\tpx\nCentroid Y\t%.3f\tpx\n", r.centroidX, r.centroidY);
+	text += wxString::Format("Ellipticity\t%.4f\nOrientation\t%.2f\tdeg\n", r.ellipticity, r.angleDeg);
+	text += wxString::Format("Peak above background\t%.1f\tcounts\nPeak raw\t%.0f\tcounts\n", r.peak, r.peakRaw);
+	text += wxString::Format("Background\t%.2f\tcounts\nNoise (1.4826 MAD)\t%.2f\tcounts\n", r.background, r.noise);
+	text += wxString::Format("SNR\t%.1f\nIntegrated signal\t%.0f\tcounts\nSaturated pixels\t%d\n", r.snr, r.integrated, r.saturatedPixels);
+	if (!r.status.empty()) text += "Note\t" + wxString(r.status) + "\n";
+
+	if (!wxTheClipboard->Open()) return false;
+	wxTheClipboard->SetData(new wxTextDataObject(text));
+	wxTheClipboard->Close();
+	return true;
 }
 
 auto cCamPreview::CalculateImageStatistics() -> void
@@ -1417,7 +1367,9 @@ auto cCamPreview::CalculateImageStatistics() -> void
 	const unsigned short maxValue = m_ImageDataType == CameraPreviewVariables::ImageDataTypes::RAW_12BIT ? 4'095 : USHRT_MAX;
 
 	// One pass split over the cores; integer sums are exact (65535^2 * 2^32 fits in 64 bits).
-	struct Partial { unsigned short mn{ USHRT_MAX }, mx{}; unsigned long long sum{}, sum2{}, black{}, saturated{}; };
+	// Saturated pixels are counted at 12, 14 and 16 bit; the level is chosen afterwards from
+	// the data (a 12-bit camera's frames are often stored in 16-bit files)
+	struct Partial { unsigned short mn{ USHRT_MAX }, mx{}; unsigned long long sum{}, sum2{}, black{}, sat12{}, sat14{}, sat16{}; };
 	const unsigned int numThreads = N < 1'000'000 ? 1u : std::clamp(std::thread::hardware_concurrency(), 1u, 16u);
 	std::vector<Partial> parts(numThreads);
 	const size_t chunk = (N + numThreads - 1) / numThreads;
@@ -1435,7 +1387,9 @@ auto cCamPreview::CalculateImageStatistics() -> void
 				p.sum += v;
 				p.sum2 += static_cast<unsigned long long>(v) * v;
 				p.black += (v == 0);
-				p.saturated += (v >= maxValue);
+				p.sat12 += (v >= 4095);
+				p.sat14 += (v >= 16383);
+				p.sat16 += (v >= 65535);
 			}
 			parts[t] = p;
 		};
@@ -1457,7 +1411,9 @@ auto cCamPreview::CalculateImageStatistics() -> void
 		total.sum += p.sum;
 		total.sum2 += p.sum2;
 		total.black += p.black;
-		total.saturated += p.saturated;
+		total.sat12 += p.sat12;
+		total.sat14 += p.sat14;
+		total.sat16 += p.sat16;
 	}
 
 	const double mean = static_cast<double>(total.sum) / N;
@@ -1470,7 +1426,7 @@ auto cCamPreview::CalculateImageStatistics() -> void
 		mean,
 		std::sqrt(var),
 		total.black,
-		total.saturated,
+		(maxValue == 4'095 || total.mx <= 4'095) ? total.sat12 : total.mx <= 16'383 ? total.sat14 : total.sat16,
 		true
 	};
 }
@@ -1609,15 +1565,15 @@ auto cCamPreview::AddAnnulusOnCurrentImage() -> CameraPreviewVariables::Annulus
 	CameraPreviewVariables::Annulus annulus{};
 	if (!m_ImageSize.GetWidth() || !m_ImageSize.GetHeight()) return annulus;
 
-	CalculateFWHM();
+	RunSpotAnalysis();
 
-	auto maxHorizontalElem = std::max_element(m_HorizontalSumArray.get(), m_HorizontalSumArray.get() + m_ImageSize.GetWidth());
-	auto maxVerticalElem = std::max_element(m_VerticalSumArray.get(), m_VerticalSumArray.get() + m_ImageSize.GetHeight());
-	auto centerPos = wxPoint
-	(
-		std::distance(m_HorizontalSumArray.get(), maxHorizontalElem),
-		std::distance(m_VerticalSumArray.get(), maxVerticalElem)
-	);
+	auto centerPos = m_Spot.valid
+		? wxPoint
+		(
+			std::clamp((int)std::floor(m_Spot.centroidX), 0, m_ImageSize.GetWidth() - 1),
+			std::clamp((int)std::floor(m_Spot.centroidY), 0, m_ImageSize.GetHeight() - 1)
+		)
+		: wxPoint(m_ImageSize.GetWidth() / 2, m_ImageSize.GetHeight() / 2);
 
 	annulus.m_Center = centerPos;
 
@@ -1788,13 +1744,9 @@ void cCamPreview::Render(wxBufferedPaintDC& dc)
 
 		DrawAnnulus(gc);
 
-		DrawHEWCircle(gc);
-		DrawHEWValues(gc);
-
-		DrawSpotCroppedWindow(gc);
-		DrawSumLines(gc);
-
-		DrawFWHMValues(gc);
+		DrawSpotOverlay(gc);
+		DrawFWHMMarkers(gc);
+		DrawSpotAnalysisCard(gc);
 
 		delete gc;
 	}
@@ -2017,116 +1969,6 @@ void cCamPreview::DrawCameraCapturedImage(wxDC& dc)
 	}
 
 	dc.DrawBitmap(m_ScreenBitmap, m_ScreenBitmapRect.GetTopLeft());
-}
-
-auto cCamPreview::DrawFWHMValues(wxGraphicsContext* gc_) -> void
-{
-	if (!HasImage() || !m_DisplayFWHM || !m_HorizontalSumArray || !m_VerticalSumArray) return;
-
-	wxColour fontColour(181, 230, 29, 200);
-	wxFont font = wxFont(12, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
-	gc_->SetFont(font, fontColour);
-
-	wxDouble widthText{}, heightText{};
-
-	wxDouble offsetX{ 5.0 }, offsetY{ 5.0 };
-	wxRealPoint drawPoint{};
-	wxString curr_value{};
-
-	// Horizontal FWHM
-	{
-		if (m_HorizontalFWHM_PX != -1.0)
-		{
-			// um
-			curr_value = "FWHM [um]: ";
-			curr_value += wxString::Format(wxT("%.2f"), m_HorizontalFWHM_PX * m_PixelSizeUM);
-		}
-
-		// px
-		curr_value += " FWHM [px]: ";
-		curr_value += wxString::Format(wxT("%i"), (int)m_HorizontalFWHM_PX);
-
-		gc_->GetTextExtent(curr_value, &widthText, &heightText);
-		drawPoint.x = m_CanvasSize.GetWidth() / 2 - widthText / 2;
-		drawPoint.y = m_CanvasSize.GetHeight() - offsetY - heightText;
-		gc_->DrawText(curr_value, drawPoint.x, drawPoint.y);
-	}
-
-	curr_value = wxEmptyString;
-
-	// Vertical FWHM
-	{
-		if (m_VerticalFWHM_PX != -1.0)
-		{
-			// um
-			curr_value = "FWHM [um]: ";
-			curr_value += wxString::Format(wxT("%.2f"), m_VerticalFWHM_PX * m_PixelSizeUM);
-		}
-
-		// px
-		curr_value += " FWHM [px]: ";
-		curr_value += wxString::Format(wxT("%i"), (int)m_VerticalFWHM_PX);
-
-		gc_->GetTextExtent(curr_value, &widthText, &heightText);
-		drawPoint.x = m_CanvasSize.GetWidth() - offsetX - heightText;
-		drawPoint.y = m_CanvasSize.GetHeight() / 2 + widthText / 2;
-
-		// Set up the transformation matrix for a 90-degree counter clockwise rotation
-		gc_->Translate(drawPoint.x, drawPoint.y);
-		gc_->Rotate(-M_PI / 2.0); // Rotate 90 degrees counter clockwise (pi/2 radians)
-		gc_->Translate(-drawPoint.x, -drawPoint.y);
-		gc_->DrawText(curr_value, drawPoint.x, drawPoint.y);
-	}
-
-	LOG("Finished: " + wxString(__FUNCSIG__))
-}
-
-auto cCamPreview::DrawHEWValues(wxGraphicsContext* gc_) -> void
-{
-	if (!HasImage() || !m_DisplayFocusCenter || !m_HorizontalSumArray || !m_VerticalSumArray) return;
-	if (m_HEWDiameter <= 0.0) return;
-
-	wxColour fontColour(255, 120, 175);
-	wxFont font = wxFont(10, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
-	gc_->SetFont(font, fontColour);
-
-	wxDouble widthText{}, heightText{};
-
-	// Stack below the FPS badge instead of drawing on top of it
-	const wxDouble pad = 8.0;
-	wxDouble offsetX{ 6.0 }, offsetY{ m_TopLeftOverlayBottom > 0.0 ? m_TopLeftOverlayBottom + 4.0 : 6.0 };
-	wxRealPoint drawPoint{};
-	wxString curr_value{};
-
-	curr_value = wxEmptyString;
-
-	// HEW
-	{
-		// um
-		curr_value = "HEWd [um]: ";
-		curr_value += wxString::Format(wxT("%.2f"), m_HEWDiameter * m_PixelSizeUM);
-
-		// px
-		curr_value += " HEWd [px]: ";
-		curr_value += wxString::Format(wxT("%i"), (int)m_HEWDiameter);
-
-		gc_->GetTextExtent(curr_value, &widthText, &heightText);
-
-		// Badge background so the values stay readable on bright images
-		gc_->SetBrush(wxBrush(wxColour(20, 20, 24, 170)));
-		gc_->SetPen(wxPen(wxColour(255, 255, 255, 40), 1));
-		wxGraphicsPath path = gc_->CreatePath();
-		path.AddRoundedRectangle(offsetX, offsetY, widthText + 2 * pad, heightText + 2 * pad, 6.0);
-		gc_->DrawPath(path);
-
-		drawPoint.x = offsetX + pad;
-		drawPoint.y = offsetY + pad;
-
-		gc_->DrawText(curr_value, drawPoint.x, drawPoint.y);
-		m_TopLeftOverlayBottom = offsetY + heightText + 2 * pad;
-	}
-
-	LOG("Finished: " + wxString(__FUNCSIG__))
 }
 
 auto cCamPreview::SetMeshCentre(MeshKind kind, std::optional<wxPoint> pixel) -> void
@@ -2438,174 +2280,389 @@ auto cCamPreview::DrawScaleBar(wxGraphicsContext* gc_) -> void
 
 }
 
-auto cCamPreview::DrawHEWCircle(wxGraphicsContext* gc_) -> void
+namespace
 {
-	if (!HasImage() || !m_HorizontalSumArray || !m_VerticalSumArray) return;
-	if (m_HorizontalFWHM_PX == -1 || m_VerticalFWHM_PX == -1) return;
-	if (!m_DisplayFocusCenter) return;
-
-	if (m_ROIWindowWidth <= 0) return;
-
-	if (m_HEWDiameter <= 0) return;
-
-	auto penColour = wxColour(234, 54, 128);
-	auto penSize = 3;
-	auto penStyle = wxPENSTYLE_DOT_DASH;
-	gc_->SetPen(wxPen(penColour, penSize, penStyle));
-
-	auto centerPoint = wxRealPoint();
+	/// "27.5 um" (or "27.5 px" when the pixel size is unknown)
+	wxString FormatLength(double px, double umPerPx)
 	{
-		centerPoint.x = (m_StartDrawPos.x + m_HorizontalMiddleFWHMPosPixel + 0.5) * m_Zoom / m_ZoomOnOriginalSizeImage;
-		centerPoint.y = (m_StartDrawPos.y + m_VerticalMiddleFWHMPosPixel + 0.5) * m_Zoom / m_ZoomOnOriginalSizeImage;
+		if (!std::isfinite(px)) return "n/a";
+		const double v = umPerPx > 0.0 ? px * umPerPx : px;
+		const wxString unit = umPerPx > 0.0 ? wxString::FromUTF8("\xC2\xB5m") : wxString("px");
+		const double a = std::abs(v);
+		const wxString num = a >= 1000.0 ? CameraPreviewVariables::FormatWithThousandsDelimiter(std::llround(v), ",")
+			: a >= 100.0 ? wxString::Format("%.1f", v) : a >= 10.0 ? wxString::Format("%.2f", v) : wxString::Format("%.3f", v);
+		return num + " " + unit;
 	}
 
-	wxGraphicsPath path = gc_->CreatePath();
-
-	path.AddCircle
-	(
-		centerPoint.x, 
-		centerPoint.y, 
-		m_HEWDiameter / 2 * m_Zoom / m_ZoomOnOriginalSizeImage
-	);
-
-	gc_->StrokePath(path);
-}
-
-auto cCamPreview::DrawSpotCroppedWindow(wxGraphicsContext* gc_) -> void
-{
-	if (!HasImage() || !m_HorizontalSumArray || !m_VerticalSumArray) return;
-	if (m_HorizontalFWHM_PX == -1 || m_VerticalFWHM_PX == -1) return;
-	if (!m_DisplayFocusCenter) return;
-
-	if (m_ROIWindowWidth <= 0) return;
-
-	auto penColour = wxColour("red");
-	auto penSize = 2;
-	auto penStyle = wxPENSTYLE_DOT_DASH;
-	gc_->SetPen(wxPen(penColour, penSize, penStyle));
-
-	auto rectangle_start_draw = wxRealPoint
-	(
-		(m_StartDrawPos.x + m_HorizontalMiddleFWHMPosPixel - m_ROIWindowWidth / 2) * m_Zoom / m_ZoomOnOriginalSizeImage,
-		(m_StartDrawPos.y + m_VerticalMiddleFWHMPosPixel - m_ROIWindowWidth / 2) * m_Zoom / m_ZoomOnOriginalSizeImage
-	);
-
-	auto rectangleSize = wxSize
-	(
-		m_ROIWindowWidth * m_Zoom / m_ZoomOnOriginalSizeImage,
-		m_ROIWindowWidth * m_Zoom / m_ZoomOnOriginalSizeImage
-	);
-
-	gc_->DrawRectangle
-	(
-		rectangle_start_draw.x, 
-		rectangle_start_draw.y, 
-		rectangleSize.GetWidth(), 
-		rectangleSize.GetHeight()
-	);
-
-	// Draw Cross Section (The Best Value Position)
-	auto crossLineLengthPX{ 50.0 * m_Zoom / m_ZoomOnOriginalSizeImage };
-	auto cross_center_start_draw = wxRealPoint
-	(
-		(m_StartDrawPos.x + m_HorizontalMiddleFWHMPosPixel + 0.5) * m_Zoom / m_ZoomOnOriginalSizeImage,
-		(m_StartDrawPos.y + m_VerticalMiddleFWHMPosPixel + 0.5) * m_Zoom / m_ZoomOnOriginalSizeImage
-	);
-
-	// Stroke Horizontal Line
-	gc_->StrokeLine
-	(
-		cross_center_start_draw.x - crossLineLengthPX / 2.0, 
-		cross_center_start_draw.y,
-		cross_center_start_draw.x + crossLineLengthPX / 2.0,
-		cross_center_start_draw.y
-	);
-
-	// Stroke Vertical Line
-	gc_->StrokeLine
-	(
-		cross_center_start_draw.x, 
-		cross_center_start_draw.y - crossLineLengthPX / 2.0,
-		cross_center_start_draw.x,
-		cross_center_start_draw.y + crossLineLengthPX / 2.0
-	);
-}
-
-auto cCamPreview::DrawSumLines(wxGraphicsContext* gc_) -> void
-{
-	if (!m_DisplayFWHM) return;
-	if (m_HorizontalFWHM_PX == -1 || m_VerticalFWHM_PX == -1) return;
-	if (!m_HorizonalBestSum || !m_VerticalBestSum) return;
-
-	DrawHorizontalSumLine(gc_);
-	DrawVerticalSumLine(gc_);
-}
-
-auto cCamPreview::DrawHorizontalSumLine(wxGraphicsContext* gc_) -> void
-{
-	if (!m_HorizontalSumArray) return;
-
-	auto penColour = wxColour(163, 73, 164);
-	auto penSize = 2;
-	auto penStyle = wxPENSTYLE_SOLID;
-	gc_->SetPen(wxPen(penColour, penSize, penStyle));
-
-	auto start_draw = wxRealPoint
-	(
-		(m_StartDrawPos.x + 0.5) * m_Zoom / m_ZoomOnOriginalSizeImage,
-		(m_StartDrawPos.y + m_ImageSize.GetHeight() - 0.5) * m_Zoom / m_ZoomOnOriginalSizeImage 
-	);
-
-	wxDouble offset_x{ m_Zoom / m_ZoomOnOriginalSizeImage }, max_height{ (wxDouble)m_ImageOnCanvasSize.GetHeight() / 4 };
-	wxDouble current_x{}, current_y{}, start_x{ start_draw.x }, start_y{}, current_length{ m_Zoom / m_ZoomOnOriginalSizeImage };
-	auto max_value = m_HorizonalBestSum - m_HorizontalWorstSum;
-	LOGI("Max Value: ", max_value);
-	max_value = max_value == 0 ? 1 : max_value;
-	auto multiplicator = (double)max_height / max_value;
-	LOGF("H Multiplicator: ", multiplicator);
-
-	for (auto i = 0; i < m_ImageSize.GetWidth() - 1; ++i)
+	wxString FormatCount(double v)
 	{
-		start_y = start_draw.y - std::floor(((int)m_HorizontalSumArray[i] - (int)m_HorizontalWorstSum) * multiplicator);
-		current_y = start_draw.y - std::floor(((int)m_HorizontalSumArray[i + 1] - (int)m_HorizontalWorstSum) * multiplicator);
-		gc_->StrokeLine(start_x, start_y, start_x + current_length, current_y);
-		start_x += offset_x;
+		if (std::abs(v) >= 1e7) return wxString::Format("%.3g", v);
+		return CameraPreviewVariables::FormatWithThousandsDelimiter(std::llround(v), ",");
 	}
 
-	LOG("Finished: " + wxString(__FUNCSIG__))
-}
-
-auto cCamPreview::DrawVerticalSumLine(wxGraphicsContext* gc_) -> void
-{
-	if (!m_VerticalSumArray) return;
-
-	auto penColour = wxColour(255, 127, 39);
-	auto penSize = 2;
-	auto penStyle = wxPENSTYLE_SOLID;
-	gc_->SetPen(wxPen(penColour, penSize, penStyle));
-
-	auto start_draw = wxRealPoint
-	(
-		(m_StartDrawPos.x + m_ImageSize.GetWidth() - 0.5) * m_Zoom / m_ZoomOnOriginalSizeImage,
-		(m_StartDrawPos.y + 0.5) * m_Zoom / m_ZoomOnOriginalSizeImage 
-	);
-
-	wxDouble offset_y{ m_Zoom / m_ZoomOnOriginalSizeImage }, max_height{ (wxDouble)m_ImageOnCanvasSize.GetWidth() / 4 };
-	wxDouble current_x{}, current_y{}, start_x{}, start_y{ start_draw.y }, current_length{ m_Zoom / m_ZoomOnOriginalSizeImage };
-	auto max_value = m_VerticalBestSum - m_VerticalWorstSum;
-	max_value = max_value == 0 ? 1 : max_value;
-	auto multiplicator = (double)max_height / max_value;
-	LOGF("V Multiplicator: ", multiplicator);
-
-	for (auto i = 0; i < m_ImageSize.GetHeight() - 1; ++i)
+	/// Pill label with a dark backdrop
+	void DrawPillLabel(wxGraphicsContext* gc, const wxString& text, double x, double y, const wxColour& colour)
 	{
-		start_x = start_draw.x - std::floor(((int)m_VerticalSumArray[i] - (int)m_VerticalWorstSum) * multiplicator);
-		current_x = start_draw.x - std::floor(((int)m_VerticalSumArray[i + 1] - (int)m_VerticalWorstSum) * multiplicator);
-		gc_->StrokeLine(start_x, start_y, current_x, start_y + current_length);
-		start_y += offset_y;
+		gc->SetFont(wxFont(8, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD), colour);
+		wxDouble w{}, h{};
+		gc->GetTextExtent(text, &w, &h);
+		gc->SetPen(*wxTRANSPARENT_PEN);
+		gc->SetBrush(wxBrush(wxColour(20, 20, 24, 200)));
+		gc->DrawRoundedRectangle(x - 4.0, y - 2.0, w + 8.0, h + 4.0, (h + 4.0) / 2.0);
+		gc->DrawText(text, x, y);
 	}
 
-	LOG("Finished: " + wxString(__FUNCSIG__))
+	const wxColour kSpotX(110, 220, 140);    ///< horizontal FWHM
+	const wxColour kSpotY(255, 168, 80);     ///< vertical FWHM
+	const wxColour kSpotHEW(255, 96, 176);   ///< half-energy circle
+	const wxColour kSpotEE80(190, 150, 255); ///< 80 % energy circle
+	const wxColour kSpotD4s(90, 200, 255);   ///< second-moment ellipse
+}
+
+auto cCamPreview::DrawSpotOverlay(wxGraphicsContext* gc) -> void
+{
+	if (!m_DisplayFocusCenter || !m_Spot.valid || !HasImage()) return;
+
+	const double k = m_ZoomOnOriginalSizeImage > 0.0 ? m_Zoom / m_ZoomOnOriginalSizeImage : 0.0;
+	if (k <= 0.0) return;
+	const auto& r = m_Spot;
+	const double um = UmPerImagePixel();
+	const double cx = (m_StartDrawPos.x + r.centroidX) * k, cy = (m_StartDrawPos.y + r.centroidY) * k;
+
+	auto stroke = [&](const wxGraphicsPath& path, const wxColour& colour, double width, wxPenStyle style = wxPENSTYLE_SOLID)
+		{
+			gc->SetBrush(*wxTRANSPARENT_BRUSH);
+			gc->SetPen(wxPen(wxColour(0, 0, 0, 120), width + 2.0));
+			gc->StrokePath(path);
+			gc->SetPen(wxPen(colour, width, style));
+			gc->StrokePath(path);
+		};
+
+	// Report crop window (Settings: crop size), centred on the spot
+	if (m_ROIWindowWidth > 0)
+	{
+		const double half = m_ROIWindowWidth / 2.0 * k;
+		wxGraphicsPath crop = gc->CreatePath();
+		crop.AddRectangle(cx - half, cy - half, 2.0 * half, 2.0 * half);
+		stroke(crop, wxColour(200, 200, 205, 200), 1.0, wxPENSTYLE_SHORT_DASH);
+		DrawPillLabel(gc, "Crop " + FormatLength(m_ROIWindowWidth, um), cx - half + 4.0, cy - half + 4.0, wxColour(210, 210, 215));
+	}
+
+	// D4sigma ellipse, rotated to the spot's principal axes
+	if (r.d4SigmaMajor * k >= 4.0)
+	{
+		wxGraphicsPath ellipse = gc->CreatePath();
+		const double a = r.d4SigmaMajor * k / 2.0, b = r.d4SigmaMinor * k / 2.0, t = r.angleDeg * M_PI / 180.0;
+		const int n = 96;
+		for (int i = 0; i <= n; ++i)
+		{
+			const double phi = 2.0 * M_PI * i / n;
+			const double ex = a * std::cos(phi), ey = b * std::sin(phi);
+			const double px = cx + ex * std::cos(t) - ey * std::sin(t), py = cy + ex * std::sin(t) + ey * std::cos(t);
+			if (i == 0) ellipse.MoveToPoint(px, py); else ellipse.AddLineToPoint(px, py);
+		}
+		stroke(ellipse, kSpotD4s, 1.25, wxPENSTYLE_SHORT_DASH);
+	}
+
+	// Encircled-energy circles
+	const double rHew = r.hew / 2.0 * k, rEE80 = r.ee80 / 2.0 * k;
+	if (rEE80 >= 3.0)
+	{
+		wxGraphicsPath c80 = gc->CreatePath();
+		c80.AddCircle(cx, cy, rEE80);
+		stroke(c80, kSpotEE80, 1.25, wxPENSTYLE_DOT);
+	}
+	if (rHew >= 2.0)
+	{
+		wxGraphicsPath c50 = gc->CreatePath();
+		c50.AddCircle(cx, cy, rHew);
+		stroke(c50, kSpotHEW, 2.0);
+	}
+
+	// Centroid
+	{
+		wxGraphicsPath cross = gc->CreatePath();
+		cross.MoveToPoint(cx - 9.0, cy); cross.AddLineToPoint(cx - 3.0, cy);
+		cross.MoveToPoint(cx + 3.0, cy); cross.AddLineToPoint(cx + 9.0, cy);
+		cross.MoveToPoint(cx, cy - 9.0); cross.AddLineToPoint(cx, cy - 3.0);
+		cross.MoveToPoint(cx, cy + 3.0); cross.AddLineToPoint(cx, cy + 9.0);
+		stroke(cross, *wxWHITE, 1.5);
+	}
+
+	// Labels on the upper-right diagonal of each circle
+	// (skipped while the spot is too small on screen; the card lists every value)
+	const double diag = std::sqrt(0.5);
+	const double rD4s = r.d4SigmaMajor * k / 2.0;
+	if (rHew >= 10.0)
+		DrawPillLabel(gc, "HEW " + FormatLength(r.hew, um), cx + rHew * diag + 6.0, cy - rHew * diag - 18.0, kSpotHEW);
+	if (rEE80 >= 14.0 && rEE80 - rHew > 14.0)
+		DrawPillLabel(gc, "EE80 " + FormatLength(r.ee80, um), cx + rEE80 * diag + 6.0, cy + rEE80 * diag + 2.0, kSpotEE80);
+	if (rD4s >= 20.0 && rD4s - std::max(rHew, rEE80) > 14.0)
+	{
+		const wxString text = wxString::FromUTF8("D4σ ") + FormatLength(r.d4SigmaMajor, um) + " x " + FormatLength(r.d4SigmaMinor, um);
+		gc->SetFont(wxFont(8, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD), kSpotD4s);
+		wxDouble tw{}, th{};
+		gc->GetTextExtent(text, &tw, &th);
+		DrawPillLabel(gc, text, cx - rD4s * diag - tw - 6.0, cy - rD4s * diag - 18.0, kSpotD4s);
+	}
+}
+
+auto cCamPreview::DrawFWHMMarkers(wxGraphicsContext* gc) -> void
+{
+	if (!m_DisplayFWHM || !m_Spot.valid || !HasImage()) return;
+
+	const double k = m_ZoomOnOriginalSizeImage > 0.0 ? m_Zoom / m_ZoomOnOriginalSizeImage : 0.0;
+	if (k <= 0.0) return;
+	const auto& r = m_Spot;
+	const double um = UmPerImagePixel();
+	const double ox = m_StartDrawPos.x * k, oy = m_StartDrawPos.y * k;
+
+	auto bar = [&](double x0, double y0, double x1, double y1, bool horizontal, const wxColour& colour)
+		{
+			const double t = 6.0;
+			wxGraphicsPath path = gc->CreatePath();
+			path.MoveToPoint(x0, y0); path.AddLineToPoint(x1, y1);
+			if (horizontal)
+			{
+				path.MoveToPoint(x0, y0 - t); path.AddLineToPoint(x0, y0 + t);
+				path.MoveToPoint(x1, y1 - t); path.AddLineToPoint(x1, y1 + t);
+			}
+			else
+			{
+				path.MoveToPoint(x0 - t, y0); path.AddLineToPoint(x0 + t, y0);
+				path.MoveToPoint(x1 - t, y1); path.AddLineToPoint(x1 + t, y1);
+			}
+			gc->SetBrush(*wxTRANSPARENT_BRUSH);
+			gc->SetPen(wxPen(wxColour(0, 0, 0, 140), 4));
+			gc->StrokePath(path);
+			gc->SetPen(wxPen(colour, 2));
+			gc->StrokePath(path);
+		};
+
+	if (r.fwhmXValid)
+	{
+		const double y = oy + r.centroidY * k;
+		const double x0 = ox + r.fwhmXLeft * k, x1 = ox + r.fwhmXRight * k;
+		bar(x0, y, x1, y, true, kSpotX);
+		if (x1 - x0 >= 36.0) // tiny spots: the numbers are in the card
+			DrawPillLabel(gc, "FWHM x " + FormatLength(r.fwhmX, um), x1 + 8.0, y - 8.0, kSpotX);
+	}
+	if (r.fwhmYValid)
+	{
+		const double x = ox + r.centroidX * k;
+		const double y0 = oy + r.fwhmYTop * k, y1 = oy + r.fwhmYBottom * k;
+		bar(x, y0, x, y1, false, kSpotY);
+		if (y1 - y0 >= 36.0)
+			DrawPillLabel(gc, "FWHM y " + FormatLength(r.fwhmY, um), x + 8.0, y1 + 6.0, kSpotY);
+	}
+}
+
+auto cCamPreview::DrawSpotAnalysisCard(wxGraphicsContext* gc) -> void
+{
+	if (!m_DisplayFWHM || !HasImage()) return;
+
+	const auto& r = m_Spot;
+	const double um = UmPerImagePixel();
+	const wxSize canvas = GetClientSize();
+
+	const wxFont titleFont(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
+	const wxFont labelFont(8, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+	const wxFont valueFont(8, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
+	const wxColour muted(165, 165, 172), white(240, 240, 242), amber(255, 196, 80), red(255, 110, 90);
+
+	gc->SetFont(labelFont, muted);
+	wxDouble tw{}, lineH{};
+	gc->GetTextExtent("Ag", &tw, &lineH);
+	const double rowH = lineH + 3.0, pad = 10.0, cardW = 300.0;
+	const double profileH = 58.0, eeH = 50.0, plotLabelH = lineH + 2.0;
+
+	// Rows: two-column (X | Y) then single-value rows
+	struct Row { wxString label, a, b; wxColour colour; };
+	std::vector<Row> pairRows, singleRows;
+	if (r.valid)
+	{
+		pairRows.push_back({ "FWHM", r.fwhmXValid ? FormatLength(r.fwhmX, um) : wxString("n/a"), r.fwhmYValid ? FormatLength(r.fwhmY, um) : wxString("n/a"), white });
+		pairRows.push_back({ wxString::FromUTF8("D4\xCF\x83"), FormatLength(r.d4SigmaX, um), FormatLength(r.d4SigmaY, um), white });
+		pairRows.push_back({ "Centroid [px]", wxString::Format("%.1f", r.centroidX), wxString::Format("%.1f", r.centroidY), white });
+
+		singleRows.push_back({ wxString::FromUTF8("HEW (EE50 \xC3\x98)"), FormatLength(r.hew, um), {}, kSpotHEW });
+		singleRows.push_back({ wxString::FromUTF8("EE80 \xC3\x98"), FormatLength(r.ee80, um), {}, kSpotEE80 });
+		singleRows.push_back({ "Ellipticity", wxString::Format(wxString::FromUTF8("%.2f  at %.0f\xC2\xB0"), r.ellipticity, r.angleDeg), {}, white });
+		singleRows.push_back({ "Peak above bg", FormatCount(r.peak) + "  (raw " + FormatCount(r.peakRaw) + ")", {}, white });
+		singleRows.push_back({ "Background", wxString::Format(wxString::FromUTF8("%.1f \xC2\xB1 %.1f"), r.background, r.noise), {}, white });
+		singleRows.push_back({ "SNR", FormatCount(r.snr), {}, r.snr < 10.0 ? amber : white });
+		singleRows.push_back({ "Integrated", FormatCount(r.integrated) + " counts", {}, white });
+		singleRows.push_back({ "Saturated", FormatCount(r.saturatedPixels) + " px", {}, r.saturatedPixels > 0 ? red : white });
+	}
+
+	const bool hasStatus = !r.status.empty();
+	double contentH = pad + lineH + 4.0;                         // title
+	if (hasStatus) contentH += rowH;
+	if (r.valid)
+	{
+		contentH += rowH + pairRows.size() * rowH + 6.0 + singleRows.size() * rowH;
+	}
+	const double footerH = rowH + 2.0;
+	const double plotsH = 8.0 + plotLabelH + profileH + 8.0 + plotLabelH + eeH;
+
+	const double x = 10.0;
+	const double y = std::max(10.0, m_TopLeftOverlayBottom + 8.0);
+	const bool showPlots = r.valid && y + contentH + plotsH + footerH + pad <= canvas.GetHeight() - 10.0;
+	const double cardH = contentH + (showPlots ? plotsH : 0.0) + footerH + pad;
+
+	DrawOverlayCard(gc, x, y, cardW, cardH, 8.0);
+
+	double cy = y + pad;
+	gc->SetFont(titleFont, white);
+	gc->DrawText("Spot analysis", x + pad, cy);
+	cy += lineH + 4.0;
+
+	if (hasStatus)
+	{
+		gc->SetFont(labelFont, r.valid ? amber : red);
+		gc->DrawText(wxString::FromUTF8("\xE2\x9A\xA0 ") + wxString(r.status), x + pad, cy);
+		cy += rowH;
+	}
+
+	if (r.valid)
+	{
+		const double colA = x + 120.0, colB = x + cardW - pad;
+		auto right = [&](const wxString& t, double rightEdge, double yy, const wxFont& f, const wxColour& c)
+			{
+				gc->SetFont(f, c);
+				wxDouble w{}, h{};
+				gc->GetTextExtent(t, &w, &h);
+				gc->DrawText(t, rightEdge - w, yy);
+			};
+
+		// Column headers
+		right("X", colA + 70.0, cy, labelFont, kSpotX);
+		right("Y", colB, cy, labelFont, kSpotY);
+		cy += rowH;
+		for (const auto& row : pairRows)
+		{
+			gc->SetFont(labelFont, muted);
+			gc->DrawText(row.label, x + pad, cy);
+			right(row.a, colA + 70.0, cy, valueFont, row.colour);
+			right(row.b, colB, cy, valueFont, row.colour);
+			cy += rowH;
+		}
+
+		cy += 2.0;
+		gc->SetPen(wxPen(wxColour(255, 255, 255, 35), 1));
+		gc->StrokeLine(x + pad, cy, x + cardW - pad, cy);
+		cy += 4.0;
+
+		for (const auto& row : singleRows)
+		{
+			gc->SetFont(labelFont, muted);
+			gc->DrawText(row.label, x + pad, cy);
+			right(row.a, colB, cy, valueFont, row.colour);
+			cy += rowH;
+		}
+	}
+
+	if (showPlots)
+	{
+		const double plotW = (cardW - 3.0 * pad) / 2.0;
+
+		// Mini plot of a profile cut with the half maximum and the FWHM span
+		auto profilePlot = [&](double px, double py, const std::vector<float>& values, double crossA, double crossB, bool valid,
+			const wxColour& colour, const wxString& title)
+			{
+				gc->SetFont(labelFont, muted);
+				gc->DrawText(title, px, py);
+				py += plotLabelH;
+				gc->SetPen(*wxTRANSPARENT_PEN);
+				gc->SetBrush(wxBrush(wxColour(0, 0, 0, 90)));
+				gc->DrawRectangle(px, py, plotW, profileH);
+				if (values.size() < 2) return;
+
+				const double maxV = std::max(1.0f, *std::max_element(values.begin(), values.end()));
+				const double n = static_cast<double>(values.size());
+				auto toX = [&](double i) { return px + i / n * plotW; };
+				auto toY = [&](double v) { return py + profileH - 3.0 - std::clamp(v / maxV, -0.05, 1.0) * (profileH - 6.0); };
+
+				if (valid)
+				{
+					gc->SetBrush(wxBrush(wxColour(colour.Red(), colour.Green(), colour.Blue(), 40)));
+					gc->DrawRectangle(toX(crossA), py, std::max(1.0, toX(crossB) - toX(crossA)), profileH);
+				}
+
+				// min / max per plot column keeps narrow peaks visible
+				wxGraphicsPath line = gc->CreatePath();
+				const int cols = static_cast<int>(plotW);
+				for (int c = 0; c < cols; ++c)
+				{
+					const size_t i0 = static_cast<size_t>(c * n / cols), i1 = std::max(i0 + 1, static_cast<size_t>((c + 1) * n / cols));
+					const auto [mn, mx] = std::minmax_element(values.begin() + i0, values.begin() + std::min(values.size(), i1));
+					const double xx = px + c + 0.5;
+					if (c == 0) line.MoveToPoint(xx, toY(*mx)); else line.AddLineToPoint(xx, toY(*mx));
+					if (*mn != *mx) line.AddLineToPoint(xx, toY(*mn));
+				}
+				gc->SetBrush(*wxTRANSPARENT_BRUSH);
+				gc->SetPen(wxPen(colour, 1.25));
+				gc->StrokePath(line);
+
+				gc->SetPen(wxPen(wxColour(255, 255, 255, 110), 1, wxPENSTYLE_SHORT_DASH));
+				gc->StrokeLine(px, toY(maxV / 2.0), px + plotW, toY(maxV / 2.0));
+			};
+
+		cy += 8.0;
+		profilePlot(x + pad, cy, r.profileX, r.fwhmXLeft - r.profileXStart, r.fwhmXRight - r.profileXStart, r.fwhmXValid, kSpotX, "Profile X");
+		profilePlot(x + 2.0 * pad + plotW, cy, r.profileY, r.fwhmYTop - r.profileYStart, r.fwhmYBottom - r.profileYStart, r.fwhmYValid, kSpotY, "Profile Y");
+		cy += plotLabelH + profileH + 8.0;
+
+		// Encircled energy vs radius with the 50 % and 80 % radii
+		gc->SetFont(labelFont, muted);
+		gc->DrawText("Encircled energy vs radius", x + pad, cy);
+		cy += plotLabelH;
+		const double ex = x + pad, ew = cardW - 2.0 * pad;
+		gc->SetPen(*wxTRANSPARENT_PEN);
+		gc->SetBrush(wxBrush(wxColour(0, 0, 0, 90)));
+		gc->DrawRectangle(ex, cy, ew, eeH);
+		if (r.encircledEnergy.size() >= 2)
+		{
+			const double rMax = r.encircledEnergy.size() * r.eeRadiusStep;
+			auto toX = [&](double radius) { return ex + std::clamp(radius / rMax, 0.0, 1.0) * ew; };
+			auto toY = [&](double f) { return cy + eeH - 2.0 - std::clamp(f, 0.0, 1.0) * (eeH - 4.0); };
+
+			gc->SetPen(wxPen(wxColour(255, 255, 255, 60), 1, wxPENSTYLE_SHORT_DASH));
+			gc->StrokeLine(ex, toY(0.5), ex + ew, toY(0.5));
+			gc->StrokeLine(ex, toY(0.8), ex + ew, toY(0.8));
+
+			wxGraphicsPath curve = gc->CreatePath();
+			curve.MoveToPoint(ex, toY(0.0));
+			for (size_t i = 0; i < r.encircledEnergy.size(); ++i)
+				curve.AddLineToPoint(toX((i + 1) * r.eeRadiusStep), toY(r.encircledEnergy[i]));
+			gc->SetPen(wxPen(wxColour(230, 230, 235), 1.25));
+			gc->StrokePath(curve);
+
+			gc->SetPen(wxPen(kSpotHEW, 1.5));
+			gc->StrokeLine(toX(r.hew / 2.0), cy, toX(r.hew / 2.0), cy + eeH);
+			gc->SetPen(wxPen(kSpotEE80, 1.5));
+			gc->StrokeLine(toX(r.ee80 / 2.0), cy, toX(r.ee80 / 2.0), cy + eeH);
+
+			gc->SetFont(labelFont, muted);
+			gc->DrawText("50%", ex + 3.0, toY(0.5) - lineH);
+			gc->DrawText("80%", ex + 3.0, toY(0.8) - lineH);
+			const wxString rText = "r max " + FormatLength(rMax, um);
+			wxDouble rw{}, rh{};
+			gc->GetTextExtent(rText, &rw, &rh);
+			gc->DrawText(rText, ex + ew - rw - 3.0, cy + eeH - rh - 2.0);
+		}
+		cy += eeH;
+	}
+
+	// Footer: scale used and the copy hint (confirms for a moment after Ctrl+C)
+	cy += 6.0;
+	const bool justCopied = (wxGetLocalTimeMillis() - m_SpotCopiedAt) < 2000;
+	wxString footer = um > 0.0 ? wxString::Format(wxString::FromUTF8("1 px = %.3f \xC2\xB5m"), um) : wxString("Pixel size not set");
+	footer += justCopied ? wxString::FromUTF8("   \xE2\x9C\x93 Copied") : wxString("   Ctrl+C copies");
+	gc->SetFont(labelFont, justCopied ? kSpotX : muted);
+	gc->DrawText(footer, x + pad, cy);
+
+	m_TopLeftOverlayBottom = y + cardH;
 }
 
 auto cCamPreview::DrawActualImageSize(wxGraphicsContext* gc_) -> void
