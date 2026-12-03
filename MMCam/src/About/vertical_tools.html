@@ -6,19 +6,19 @@
   <style>
     body { font-family: sans-serif; margin: 18px; line-height: 1.45; color: #111; }
     h1 { margin-top: 6px; font-size: 1.4em; }
-    h2 { margin-top: 14px; font-size: 1.1em; }
-    h3 { margin-top: 10px; font-size: 1.0em; }
+    h2 { margin-top: 18px; font-size: 1.15em; }
+    h3 { margin-top: 12px; font-size: 1.0em; }
     p { margin: 8px 0; }
     ul { margin: 8px 0 16px 22px; }
     .img-wrap { text-align: center; margin: 12px 0; }
-    .img-wrap img { border: 1px solid #ccc; padding: 6px; max-width: 760px; }
-    .note { background:#fafafa; border-left:4px solid #ddd; padding:8px; margin:12px 0; }
-    .kbd { font-family: monospace; background:#eee; padding:2px 6px; border-radius:3px; }
+    .img-wrap img { border: 1px solid #ccc; padding: 6px; max-width: 100%; height: auto; }
+    .note { background: #fafafa; border-left: 4px solid #ddd; padding: 8px; margin: 12px 0; }
+    .kbd { font-family: monospace; background: #eee; padding: 2px 6px; border-radius: 3px; }
     dl { margin-left: 6px; }
     dt { font-weight: bold; margin-top: 8px; }
     dd { margin-left: 14px; margin-bottom: 6px; }
     table { border-collapse: collapse; margin: 8px 0; }
-    th, td { text-align: left; padding: 6px 8px; border: 1px solid #ddd; }
+    th, td { text-align: left; padding: 6px 8px; border: 1px solid #ddd; vertical-align: top; }
   </style>
 </head>
 <body>
@@ -26,169 +26,183 @@
 <h1>Vertical Tools Panel (Preview Tools)</h1>
 
 <p>
-The vertical tools panel (left of the preview) enables analysis and alignment overlays.
-Each tool has a dedicated tab on the right-side panel where you can configure its parameters.
-These tools do not modify raw pixel data; they provide measurement overlays and visual guidance.
+The vertical toolbar on the left of the preview switches analysis and alignment overlays on and off.
+Tools with settings get their own tab on the right-hand panel. All tools are independent of each other and
+only draw on top of the image; they never change the image data that is saved.
 </p>
-
-<h2>Overview of available tools</h2>
 
 <table>
-  <thead>
-    <tr><th>Tool</th><th>Purpose</th></tr>
-  </thead>
-  <tbody>
-    <tr><td>Crosshair</td><td>Line profile visualization (horizontal/vertical) with optional adaptive scaling</td></tr>
-    <tr><td>Focus Tracking</td><td>Focus-assist feature (requires FWHM) used to verify spot detectability during focus adjustment</td></tr>
-    <tr><td>FWHM</td><td>Spot-based measurement; no output if no spot is detected</td></tr>
-    <tr><td>Annulus</td><td>Annular region definition and measurement; supports multiple annuluses</td></tr>
-    <tr><td>Grid Mesh</td><td>Rectangular mesh overlay for optics alignment and centering</td></tr>
-    <tr><td>Circle Mesh</td><td>Concentric circle mesh overlay for optics alignment and centering</td></tr>
-  </tbody>
+  <tr><th>Tool</th><th>Shortcut</th><th>Purpose</th></tr>
+  <tr><td><a href="#lineprofile">Crosshair (line profile)</a></td><td><span class="kbd">C</span></td><td>Row and column intensity profiles through a point you choose</td></tr>
+  <tr><td><a href="#focus">Focus Center</a></td><td><span class="kbd">Ctrl+F</span></td><td>Centroid, half-energy (HEW) and 80 % energy circles and the D4&sigma; ellipse of the spot</td></tr>
+  <tr><td><a href="#fwhm">FWHM</a></td><td><span class="kbd">F</span></td><td>Spot analysis card with FWHM, HEW, D4&sigma;, SNR and plots</td></tr>
+  <tr><td><a href="#annulus">Annulus</a></td><td><span class="kbd">A</span></td><td>Ring-shaped regions for annular measurements</td></tr>
+  <tr><td><a href="#meshes">Grid Mesh</a></td><td><span class="kbd">Ctrl+G</span></td><td>Rectangular grid for alignment</td></tr>
+  <tr><td><a href="#meshes">Circle Mesh</a></td><td><span class="kbd">Ctrl+C</span></td><td>Concentric circles for centring and symmetry checks</td></tr>
 </table>
 
-<h2>Crosshair tool</h2>
+<!-- ====================================================================== -->
+<a name="lineprofile"></a>
+<h2>Crosshair — line profile</h2>
 
 <div class="img-wrap">
-  <img src="img/tool_crosshair.png" alt="Crosshair tool enabled with horizontal and vertical line profiles" />
+  <center><img src="img/tool_line_profile.png" width="760" alt="Line profile tool on a ring-shaped spot with row and column profile cards"></center>
 </div>
 
 <p>
-The Crosshair tool draws horizontal and vertical line profiles through the preview and displays the
-corresponding intensity curves. It is used to quickly evaluate alignment, symmetry, gradients, and
-focus-related changes in the signal.
+The line profile draws a horizontal (row, green) and a vertical (column, orange) line through the image and plots
+the intensity along each of them in a card next to the line. It is the quickest way to judge alignment, symmetry,
+gradients and how sharp an edge or a spot is.
 </p>
 
+<h3>Moving the lines</h3>
+<ul>
+  <li><b>Drag a line</b> to move it: when the mouse is close to a line, the line is highlighted and the cursor changes
+      to &harr; (column) or &varr; (row).</li>
+  <li><b>Drag the white handle</b> where the lines cross to move both at once.</li>
+  <li>Or hold <span class="kbd">Ctrl</span> and click to place the crossing point directly.</li>
+  <li>The profiles update live while you drag. Clicking anywhere else still pans the image.</li>
+</ul>
+
+<h3>Reading the profile cards</h3>
+<ul>
+  <li>The card title tells which row or column is shown (1-based) and the averaging width.</li>
+  <li>The numbers in the corners are the top and bottom of the value scale.</li>
+  <li>The coloured pill marks the value where the two lines cross.</li>
+  <li>When zoomed out, each screen pixel shows the minimum and maximum of the image pixels it covers, so narrow peaks
+      (hot pixels, sharp features) never disappear from the plot.</li>
+</ul>
+
+<h3>Settings (Crosshair tab)</h3>
 <dl>
   <dt>Averaging Width [px]</dt>
-  <dd>
-    Defines how many neighboring rows/columns are averaged to produce the line profiles.
-    Higher values reduce noise and stabilize the curve (at the cost of spatial specificity).
-  </dd>
-
+  <dd>Number of rows / columns averaged into each profile. The averaged band is shown on the image as a light
+      stripe with dashed edges. Wider bands reduce noise; a width of 1 gives the raw line.</dd>
   <dt>Adaptive Scaling</dt>
-  <dd>
-    When enabled, the line profile curves are auto-stretched to the available plotting range.
-    This is useful when the signal is very low: the curve becomes readable even when the absolute
-    amplitude is small.
-  </dd>
+  <dd>On: the value scale runs from the lowest to the highest value of the profile, so weak signals become readable.
+      Off: the scale is the full range of the camera (0 to 4095 or 65535), which makes profiles comparable between frames.</dd>
 </dl>
 
-<div class="note">
-Crosshair profiles are intended for inspection. They do not change exposure, gain, or any image-processing parameters.
-</div>
-
-<h2>Focus Tracking tool (requires FWHM)</h2>
+<!-- ====================================================================== -->
+<a name="focus"></a>
+<h2>Focus Center</h2>
 
 <div class="img-wrap">
-  <img src="img/tool_focus_tracking.png" alt="Focus tracking tool enabled when FWHM is checked" />
+  <center><img src="img/tool_focus_center.png" width="700" alt="Focus Center overlay on a focused spot with HEW and EE80 circles and the D4 sigma ellipse"></center>
 </div>
 
 <p>
-Focus Tracking is a focus-assist feature that operates on top of the FWHM detection logic.
-It is available only when <strong>FWHM</strong> is enabled, because it uses the FWHM algorithm in the background.
+Focus Center locates the spot automatically and draws its geometry on the image. It works on its own; the FWHM tool
+does not have to be switched on.
+</p>
+<table>
+  <tr><th>Mark</th><th>Meaning</th></tr>
+  <tr><td>White cross</td><td>Intensity-weighted centroid of the spot</td></tr>
+  <tr><td>Solid pink circle</td><td>HEW: the circle that holds 50 % of the spot's signal</td></tr>
+  <tr><td>Dotted violet circle</td><td>EE80: the circle that holds 80 % of the signal</td></tr>
+  <tr><td>Dashed blue ellipse</td><td>D4&sigma; ellipse (second-moment size and orientation of the spot)</td></tr>
+  <tr><td>Dashed grey square</td><td>Crop window used for reports (<i>crop size</i> in the Work Station settings)</td></tr>
+</table>
+<p>
+Labels with the values appear next to the circles when the spot is large enough on screen; at small zoom the
+numbers are listed only in the FWHM card. All quantities are defined on the <a href="spot_analysis.html">Spot Analysis</a> page.
 </p>
 
-<ul>
-  <li>Use Focus Tracking while adjusting focus (optics position, distance, or related parameters).</li>
-  <li>If the tool consistently detects the spot, your current setup is typically suitable for other postprocessing algorithms as well.</li>
-  <li>If the tool cannot detect the spot, FWHM-based tools and spot-dependent processing will not produce meaningful results.</li>
-</ul>
-
-<h2>FWHM tool</h2>
+<!-- ====================================================================== -->
+<a name="fwhm"></a>
+<h2>FWHM — spot analysis card</h2>
 
 <div class="img-wrap">
-  <img src="img/tool_fwhm.png" alt="FWHM tool" />
+  <center><img src="img/tool_fwhm.png" width="760" alt="FWHM tool with the spot analysis card and FWHM bars on the spot"></center>
 </div>
 
 <p>
-The FWHM tool computes spot-based measurements using a Full Width at Half Maximum algorithm.
-It is designed for situations where a distinct spot is present in the image.
+The FWHM tool shows the <b>Spot analysis</b> card in the top-left corner and draws the horizontal (green) and vertical
+(orange) FWHM bars across the spot. The bars end exactly at the half-maximum crossings that were measured.
 </p>
 
+<div class="img-wrap">
+  <center><img src="img/spot_analysis_card.png" alt="Spot analysis card"></center>
+</div>
+
 <ul>
-  <li>If no spot is detected, the tool will not display curve data or meaningful results.</li>
-  <li>For reliable operation, ensure the spot is sufficiently contrasted from background and not saturated.</li>
+  <li>The card lists FWHM, D4&sigma; and centroid for X and Y, then HEW, EE80, ellipticity, peak, background, SNR,
+      integrated signal and saturated pixels. Lengths are in &micro;m (pixel size &times; binning), or in pixels when no
+      pixel size is set.</li>
+  <li>The two small plots are the X and Y profiles through the centroid; the shaded band is the FWHM span and the dashed
+      line the half maximum.</li>
+  <li>The lower plot is the encircled-energy curve with the HEW (50 %) and EE80 (80 %) radii marked.</li>
+  <li>A warning line appears when the result needs care, e.g. <i>Saturated pixels: widths may be overestimated</i>.</li>
+  <li><b>Tools &rarr; Copy Spot Analysis</b> (<span class="kbd">Ctrl+Shift+C</span>) copies every value as tab-separated
+      text, ready to paste into Excel, Origin or a lab notebook. The card confirms with &ldquo;Copied&rdquo;.</li>
 </ul>
 
-<h2>Annulus tool</h2>
+<p>See <a href="spot_analysis.html">Spot Analysis</a> for how each value is calculated and how focus scans use it.</p>
+
+<!-- ====================================================================== -->
+<a name="annulus"></a>
+<h2>Annulus</h2>
 
 <div class="img-wrap">
-  <img src="img/tool_annulus.png" alt="Annulus tool enabled with configurable center and inner/outer radius and annulus table" />
+  <center><img src="img/tool_annulus.png" width="760" alt="Annulus tool with configurable center and inner/outer radius and annulus table"></center>
 </div>
 
 <p>
-The Annulus tool defines one or more annular regions (two circles: inner radius R1 and outer radius R2)
-used for annulus-based measurements. You can maintain multiple annuluses; only the currently selected annulus
-is shown in the preview.
+The Annulus tool defines one or more annular regions (inner radius R1, outer radius R2) used for ring-based
+measurements. Several annuluses can be stored; only the one selected in the table is drawn. A new annulus is centred
+on the detected spot centroid.
 </p>
-
-<h3>Create and manage annuluses</h3>
 <ul>
-  <li>Press the green <strong>Plus</strong> button to add an annulus.</li>
-  <li>Select an annulus row in the table to make it the active (displayed) annulus.</li>
-  <li>Press the pink <strong>Minus</strong> button to remove the selected annulus.</li>
+  <li>Press the green <b>Plus</b> button to add an annulus and the pink <b>Minus</b> button to remove the selected one.</li>
+  <li>Select a row in the table to make that annulus active.</li>
+  <li>Set the centre with the X/Y fields in the Annulus tab, or hold <span class="kbd">Ctrl</span> and click in the preview.</li>
+  <li>Set <b>R1</b> and <b>R2</b> in the radius fields; R1 must be smaller than R2.</li>
 </ul>
 
-<h3>Set the annulus center</h3>
-<ul>
-  <li>Option 1: use the center controls in the Annulus tab (X/Y in pixels).</li>
-  <li>Option 2: hold <span class="kbd">Ctrl</span> and click <strong>Left Mouse Button</strong> in the preview to set the center position.</li>
-</ul>
-
-<h3>Set inner/outer radius</h3>
-<ul>
-  <li>Adjust <strong>R1</strong> and <strong>R2</strong> only using the radius text controls in the Annulus tab.</li>
-  <li>R1 must be smaller than R2 to form a valid annulus.</li>
-</ul>
-
-<div class="note">
-Multiple annuluses can be stored, but only the selected annulus is rendered in the preview at a time.
-</div>
-
-<h2>Grid Mesh tool</h2>
+<!-- ====================================================================== -->
+<a name="meshes"></a>
+<h2>Grid Mesh and Circle Mesh</h2>
 
 <div class="img-wrap">
-  <img src="img/tool_grid_mesh.png" alt="Grid Mesh tool enabled with adjustable step value" />
+  <center><img src="img/tool_meshes.png" width="760" alt="Circle mesh centred on a ring while the grid stays on the image centre"></center>
 </div>
 
 <p>
-Grid Mesh draws a rectangular grid over the preview. It is primarily used for optics positioning and spot centering,
-especially when you need a stable visual reference during adjustments.
+The meshes are visual references for centring optics and judging symmetry. The grid draws lines at multiples of its
+step from its centre; the circle mesh draws rings at multiples of its step. Each mesh has <b>its own centre</b>, so in
+the picture above the circles are centred on the ring while the grid stays on the image centre.
 </p>
 
+<h3>Settings (Grid Mesh and Circle Mesh tabs)</h3>
 <dl>
-  <dt>Step [px]</dt>
-  <dd>
-    Grid spacing in pixels. Smaller step increases grid density; larger step reduces visual clutter.
-  </dd>
+  <dt>Step / Ring step [px]</dt>
+  <dd>Spacing in image pixels; press <span class="kbd">Enter</span> to apply. The spacing follows the zoom, so it always
+      matches the image. When zoomed out, lines are automatically thinned to every n-th step so the view never gets
+      cluttered.</dd>
+  <dt>Centre X / Y</dt>
+  <dd>Centre pixel (1-based); press <span class="kbd">Enter</span> to apply. Leave both empty (&ldquo;auto&rdquo;) to use the
+      image centre, which also follows changes of image size.</dd>
+  <dt>Image centre</dt>
+  <dd>Puts the mesh back on the middle of the image.</dd>
+  <dt>Crosshair position</dt>
+  <dd>Copies the current crosshair position once. Moving the crosshair later does not move the mesh.</dd>
 </dl>
 
-<h2>Circle Mesh tool</h2>
-
-<div class="img-wrap">
-  <img src="img/tool_circle_mesh.png" alt="Circle Mesh tool enabled with concentric circles and adjustable step value" />
-</div>
-
-<p>
-Circle Mesh draws concentric circles centered in the preview to support optics positioning and spot centering.
-It is useful for judging radial symmetry and aligning circular features.
-</p>
-
-<dl>
-  <dt>Step [px]</dt>
-  <dd>
-    Distance between circles in pixels. Adjust to match the scale of the spot or pattern you are centering.
-  </dd>
-</dl>
-
-<h2>Practical workflow suggestions</h2>
-
+<h3>On the image</h3>
 <ul>
-  <li>Use <strong>Crosshair</strong> first to evaluate gradients and approximate alignment; enable Adaptive Scaling for weak signals.</li>
-  <li>Enable <strong>FWHM</strong> and <strong>Focus Tracking</strong> during focus adjustment. If the spot is not detected, fix illumination/exposure/optics first.</li>
-  <li>Use <strong>Grid Mesh</strong> and <strong>Circle Mesh</strong> as visual guides for precise spot centering and repeatable optics positioning.</li>
-  <li>Use <strong>Annulus</strong> when you need ring-based measurements; keep multiple annuluses for different radii and switch between them via the table.</li>
+  <li>Each mesh shows a small target marker at its centre. <b>Drag the marker</b> to move the mesh; the X/Y fields follow.</li>
+  <li>Grid lines are labelled with their distance from the centre along the top and left edges; the axes through the
+      centre are drawn in blue.</li>
+  <li>Circles are labelled with their radius on the upper-right diagonal.</li>
+</ul>
+
+<h2>Practical workflow</h2>
+<ul>
+  <li>Start with the <b>line profile</b> to check alignment and gradients; drag the lines across the feature of interest.</li>
+  <li>Switch on <b>Focus Center</b> and <b>FWHM</b> while focusing: minimise HEW (or FWHM) and watch the saturation warning.</li>
+  <li>Use the <b>circle mesh</b> centred on the beam and the <b>grid</b> on the image centre to see how far the spot is off-axis.</li>
+  <li>For a systematic focus search, run a measurement scan: it records the spot analysis at every stage position and
+      finds the best focus (see <a href="spot_analysis.html#scan">Focus scans</a>).</li>
 </ul>
 
 </body>

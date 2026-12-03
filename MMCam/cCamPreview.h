@@ -191,6 +191,9 @@ public:
 	auto SetROI(const wxRect roi) -> void { m_ROIRect = roi; Refresh(); }
 	
 	auto IsImageSet() const -> bool { return m_ImageData != nullptr; }
+	/// Copies the spot analysis (FWHM / Focus Center) as tab-separated text and shows a
+	/// short confirmation on the card. Returns false if there is nothing to copy.
+	auto CopySpotAnalysis() -> bool;
 
 	auto ActivateCrossHairDisplaying(bool activate = false) -> void;
 	auto ActivateFWHMDisplaying(bool activate = false) -> void;

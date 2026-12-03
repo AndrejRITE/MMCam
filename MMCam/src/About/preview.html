@@ -1,0 +1,116 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>MMCam — Preview Panel</title>
+  <style>
+    body { font-family: sans-serif; margin: 18px; line-height: 1.45; color: #111; }
+    h1 { margin-top: 6px; font-size: 1.4em; }
+    h2 { margin-top: 18px; font-size: 1.15em; }
+    h3 { margin-top: 12px; font-size: 1.0em; }
+    p { margin: 8px 0; }
+    ul { margin: 8px 0 16px 22px; }
+    .img-wrap { text-align: center; margin: 12px 0; }
+    .img-wrap img { border: 1px solid #ccc; padding: 6px; max-width: 100%; height: auto; }
+    .note { background: #fafafa; border-left: 4px solid #ddd; padding: 8px; margin: 12px 0; }
+    .kbd { font-family: monospace; background: #eee; padding: 2px 6px; border-radius: 3px; }
+    table { border-collapse: collapse; margin: 8px 0; }
+    th, td { text-align: left; padding: 6px 8px; border: 1px solid #ddd; vertical-align: top; }
+  </style>
+</head>
+<body>
+
+<h1>Preview Panel — Navigation and Overlays</h1>
+
+<p>
+The preview panel shows the current camera frame (or an opened TIFF file) with a set of overlays.
+It is built for large sensors: only the part of the image that is visible on screen is drawn, so zooming,
+panning and changing the display levels stay fast even for 100+ megapixel frames.
+</p>
+
+<div class="img-wrap">
+  <center><img src="img/preview_overview.png" width="760" alt="MMCam main window with an opened image, statistics, scale bar and histogram"></center>
+</div>
+
+<h2>Mouse and keyboard</h2>
+
+<table>
+  <tr><th>Action</th><th>How</th></tr>
+  <tr><td>Zoom in / out</td><td>Mouse wheel over the image. Zooming keeps the point under the cursor in place.</td></tr>
+  <tr><td>Pan (move the view)</td><td>Drag with the left mouse button while zoomed in.</td></tr>
+  <tr><td>Jump to a place in the image</td><td>Click or drag inside the <b>minimap</b> (top-right corner, visible while zoomed in).</td></tr>
+  <tr><td>Fit the whole image</td><td>Zoom out with the mouse wheel until the image fits again.</td></tr>
+  <tr><td>Pixel value under the cursor</td><td>Shown in the status bar at the bottom of the window (<i>x, y, value</i>, 1-based pixels).</td></tr>
+  <tr><td>Pixel values written into the pixels</td><td><b>Tools &rarr; Value Displaying</b> (<span class="kbd">V</span>); the numbers appear at the highest zoom.</td></tr>
+  <tr><td>Place the crosshair / annulus centre</td><td>Hold <span class="kbd">Ctrl</span> and click the left mouse button.</td></tr>
+  <tr><td>Move line-profile lines and mesh centres</td><td>Drag them directly on the image (see <a href="vertical_tools.html">Vertical Tools</a>).</td></tr>
+  <tr><td>Open a TIFF file</td><td><b>File &rarr; Open</b> (<span class="kbd">Ctrl+O</span>). 8-bit, 16-bit and colour TIFFs are accepted (colour is converted to grey).</td></tr>
+</table>
+
+<h2>Zoomed view and minimap</h2>
+
+<div class="img-wrap">
+  <center><img src="img/preview_zoom_minimap.png" width="700" alt="Zoomed preview with the minimap in the top-right corner"></center>
+</div>
+
+<p>
+While the image is zoomed in, a <b>minimap</b> appears in the top-right corner. It shows a thumbnail of the
+whole image in the current colormap; the area you are looking at is outlined in blue and everything outside it
+is dimmed. When you zoom in very far and the outline becomes tiny, it turns into a small ring so it stays easy to find.
+</p>
+<ul>
+  <li>The left number below the thumbnail is the current zoom (100% = one image pixel per screen pixel).</li>
+  <li>The right numbers are the image pixel at the centre of the view.</li>
+  <li>Click anywhere in the thumbnail to centre the view there, or drag inside it to move around continuously.
+      The view stops at the image edges.</li>
+</ul>
+
+<h2>Overlays</h2>
+
+<table>
+  <tr><th>Overlay</th><th>Where</th><th>What it shows</th></tr>
+  <tr>
+    <td>Image statistics</td><td>Bottom-left</td>
+    <td>Min, max, sum, mean and standard deviation of the whole frame, plus the number of black-clipped (0) and
+        saturated pixels. Saturation is counted at the data's real bit depth: frames from a 12-bit camera that are
+        stored in 16-bit files are counted at 4095. Toggle with <b>Tools &rarr; Image Statistics</b>.</td>
+  </tr>
+  <tr>
+    <td>Scale bar</td><td>Bottom-right</td>
+    <td>A round length (1, 2 or 5 &times; 10<sup>n</sup>) in nm, &micro;m, mm or m, computed from the pixel size of the
+        Work Station and the current binning. Its length follows the zoom.</td>
+  </tr>
+  <tr>
+    <td>Image size</td><td>Below and left of the image</td>
+    <td>Width and height of the image in pixels (shown when the whole image is visible).</td>
+  </tr>
+  <tr>
+    <td>FPS and frame counter</td><td>Top-left</td>
+    <td>Current and average frames per second and the number of frames since live view started.</td>
+  </tr>
+  <tr>
+    <td>Minimap</td><td>Top-right</td>
+    <td>Position of the current view in the whole image (only while zoomed in).</td>
+  </tr>
+  <tr>
+    <td>Tool overlays</td><td>On the image</td>
+    <td>Line profile, spot analysis, annulus, grid and circle meshes — see <a href="vertical_tools.html">Vertical Tools</a>
+        and <a href="spot_analysis.html">Spot Analysis</a>.</td>
+  </tr>
+</table>
+
+<h2>Display levels and colormap</h2>
+<p>
+How pixel values are turned into colours is set by the <b>Colormap</b> choice in the Camera tab and by the black and
+white levels in the <a href="histogram.html">Histogram Panel</a>. Values below the black level get the first colour of
+the colormap, values above the white level the last one. Changing levels or colormap never alters the image data
+that is analysed or saved.
+</p>
+
+<div class="note">
+For very large sensors (e.g. 100 MP, about 200 MB per 16-bit frame) the preview keeps only the 16-bit frame in memory and
+colours just the visible pixels; level changes and repaints therefore take a few milliseconds regardless of the sensor size.
+</div>
+
+</body>
+</html>

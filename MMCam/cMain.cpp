@@ -715,6 +715,16 @@ void cMain::CreateMenuBarOnFrame()
 		m_MenuBar->menu_tools->AppendCheckItem(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FWHM_DISPLAYING, wxT("FWHM Displaying\tF"));
 		m_MenuBar->menu_tools->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_FWHM_DISPLAYING, false);
 
+		// Copy the spot analysis (FWHM, HEW, D4sigma, ...) as tab-separated text
+		m_MenuBar->menu_tools->Append(MainFrameVariables::ID::MENUBAR_TOOLS_COPY_SPOT_ANALYSIS, wxT("Copy Spot Analysis\tCtrl+Shift+C"));
+		Bind(wxEVT_MENU, [this](wxCommandEvent&)
+			{
+				if (!m_CamPreview || !m_CamPreview->CopySpotAnalysis())
+					SetStatusText("No spot analysis to copy: open or capture an image with a visible spot first.");
+				else
+					SetStatusText("Spot analysis copied to the clipboard (tab-separated).");
+			}, MainFrameVariables::ID::MENUBAR_TOOLS_COPY_SPOT_ANALYSIS);
+
 		// Grid Mesh
 		m_MenuBar->menu_tools->AppendCheckItem(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_GRID_MESH_DISPLAYING, wxT("Grid Mesh Displaying\tCtrl+G"));
 		m_MenuBar->menu_tools->Enable(MainFrameVariables::ID::MENUBAR_TOOLS_ENABLE_GRID_MESH_DISPLAYING, false);

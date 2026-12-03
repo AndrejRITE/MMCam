@@ -23,6 +23,10 @@
         <param name="Local" value="initialized.html">
 		</OBJECT>
 	<LI> <OBJECT type="text/sitemap">
+		<param name="Name" value="Preview Panel">
+        <param name="Local" value="preview.html">
+		</OBJECT>
+	<LI> <OBJECT type="text/sitemap">
 		<param name="Name" value="Histogram Panel">
         <param name="Local" value="histogram.html">
 		</OBJECT>
@@ -33,6 +37,10 @@
 	<LI> <OBJECT type="text/sitemap">
 		<param name="Name" value="Vertical Tools Panel">
         <param name="Local" value="vertical_tools.html">
+		</OBJECT>
+	<LI> <OBJECT type="text/sitemap">
+		<param name="Name" value="Spot Analysis and Focus">
+        <param name="Local" value="spot_analysis.html">
 		</OBJECT>
 </UL>
 </BODY>

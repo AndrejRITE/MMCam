@@ -1252,21 +1252,9 @@ auto cCamPreview::DrawImageStatistics(wxGraphicsContext* gc) -> void
 
 auto cCamPreview::OnKeyPressed(wxKeyEvent& evt) -> void
 {
-	// Ctrl+C: copy the spot analysis as tab-separated text (pastes into Excel / Origin)
-	if (evt.ControlDown() && !evt.AltDown() && (evt.GetKeyCode() == 'C' || evt.GetKeyCode() == 3) &&
-		(m_DisplayFWHM || m_DisplayFocusCenter) && CopySpotAnalysisToClipboard())
-	{
-		m_SpotCopiedAt = wxGetLocalTimeMillis();
-		if (!m_SpotCopiedTimer.GetOwner())
-		{
-			// Repaint once the "Copied" confirmation has expired
-			m_SpotCopiedTimer.SetOwner(this);
-			Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Refresh(false); }, m_SpotCopiedTimer.GetId());
-		}
-		m_SpotCopiedTimer.StartOnce(2100);
-		Refresh(false);
+	// Ctrl+Shift+C: copy the spot analysis (plain Ctrl+C is the Circle Mesh shortcut)
+	if (evt.ControlDown() && evt.ShiftDown() && !evt.AltDown() && evt.GetKeyCode() == 'C' && CopySpotAnalysis())
 		return;
-	}
 
 	/* Ctrl */
 	if (evt.ControlDown() && !evt.AltDown() && !evt.ShiftDown() && evt.GetKeyCode() == WXK_CONTROL)
@@ -1317,6 +1305,23 @@ auto cCamPreview::UmPerImagePixel() const -> double
 		? static_cast<double>(m_SensorSize.GetWidth()) / m_ImageSize.GetWidth()
 		: 1.0;
 	return m_PixelSizeUM * binFactor;
+}
+
+auto cCamPreview::CopySpotAnalysis() -> bool
+{
+	if (!(m_DisplayFWHM || m_DisplayFocusCenter)) RunSpotAnalysis();
+	if (!CopySpotAnalysisToClipboard()) return false;
+
+	m_SpotCopiedAt = wxGetLocalTimeMillis();
+	if (!m_SpotCopiedTimer.GetOwner())
+	{
+		// Repaint once the "Copied" confirmation has expired
+		m_SpotCopiedTimer.SetOwner(this);
+		Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Refresh(false); }, m_SpotCopiedTimer.GetId());
+	}
+	m_SpotCopiedTimer.StartOnce(2100);
+	Refresh(false);
+	return true;
 }
 
 auto cCamPreview::CopySpotAnalysisToClipboard() -> bool
@@ -2658,7 +2663,7 @@ auto cCamPreview::DrawSpotAnalysisCard(wxGraphicsContext* gc) -> void
 	cy += 6.0;
 	const bool justCopied = (wxGetLocalTimeMillis() - m_SpotCopiedAt) < 2000;
 	wxString footer = um > 0.0 ? wxString::Format(wxString::FromUTF8("1 px = %.3f \xC2\xB5m"), um) : wxString("Pixel size not set");
-	footer += justCopied ? wxString::FromUTF8("   \xE2\x9C\x93 Copied") : wxString("   Ctrl+C copies");
+	footer += justCopied ? wxString::FromUTF8("   \xE2\x9C\x93 Copied") : wxString("   Ctrl+Shift+C copies");
 	gc->SetFont(labelFont, justCopied ? kSpotX : muted);
 	gc->DrawText(footer, x + pad, cy);
 

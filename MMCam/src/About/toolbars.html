@@ -66,21 +66,22 @@ The vertical toolbar toggles visual overlays and tools used to inspect the image
 </p>
 
 <dl>
-  <dt>Crosshair</dt>
+  <dt>Crosshair (line profile)</dt>
   <dd>
-    Toggles a crosshair overlay centered on the preview. Useful for rough alignment and visual centering.
-    Shortcut: <span class="kbd">C</span>.
+    Shows a row and a column intensity profile through a point. Drag the lines (or the handle where they cross)
+    to move them. Shortcut: <span class="kbd">C</span>. See <a href="vertical_tools.html#lineprofile">Line profile</a>.
   </dd>
 
-  <dt>FWHM (Full-Width Half-Max) overlay</dt>
+  <dt>FWHM</dt>
   <dd>
-    Shows measured FWHM contours or markers for the selected peak. Shortcut: <span class="kbd">F</span>.
-    The FWHM tool provides a numerical FWHM measurement in the image statistics when active.
+    Shows the Spot analysis card (FWHM, HEW, D4&sigma;, SNR, profiles, encircled energy) and FWHM bars on the spot.
+    Shortcut: <span class="kbd">F</span>. See <a href="spot_analysis.html">Spot Analysis</a>.
   </dd>
 
   <dt>Focus Center</dt>
   <dd>
-    Moves or highlights the focus-centering marker. This command is available only when the image analysis mode that produces the FWHM Sum is enabled (i.e., when <strong>FWHM (Sum)</strong> is checked). Shortcut: <span class="kbd">Ctrl+F</span>.
+    Draws the spot centroid, the HEW and EE80 circles and the D4&sigma; ellipse. Works on its own, with or without FWHM.
+    Shortcut: <span class="kbd">Ctrl+F</span>.
   </dd>
 
   <dt>Annulus</dt>
@@ -90,13 +91,14 @@ The vertical toolbar toggles visual overlays and tools used to inspect the image
 
   <dt>Grid Mesh</dt>
   <dd>
-    Draws a grid mesh overlay across the preview to assist manual alignment and visual centering of spots. This overlay is located near the bottom of the vertical toolbar.
-    Shortcut: <span class="kbd">Ctrl+G</span>.
+    Draws a grid with its own centre (image centre by default) to assist alignment and centring. Drag its centre marker
+    to move it. This button is near the bottom of the vertical toolbar. Shortcut: <span class="kbd">Ctrl+G</span>.
   </dd>
 
   <dt>Circle Mesh</dt>
   <dd>
-    Shows concentric circles over the preview to aid in centering circular features. Useful when aligning round spots or for radial symmetry checks. Shortcut: <span class="kbd">Ctrl+C</span>.
+    Shows concentric circles with their own centre to aid in centring circular features and checking radial symmetry.
+    Drag its centre marker to move it. Shortcut: <span class="kbd">Ctrl+C</span>.
   </dd>
 </dl>
 
@@ -104,7 +106,7 @@ The vertical toolbar toggles visual overlays and tools used to inspect the image
 
 <ul>
   <li>All vertical-toolbar overlays are UI-only drawing layers — they do not modify raw image pixels saved to disk. They are intended as visual aids for alignment and measurement.</li>
-  <li>Focus Center is gated: it is only enabled when the FWHM Sum analysis mode is active. This prevents invoking focus-centering without the underlying measurement available.</li>
+  <li>The tools are independent of each other: any combination can be switched on, and each mesh keeps its own centre.</li>
   <li>Changing an overlay state does not interrupt live capture; overlays are toggled in-place and start affecting the preview immediately.</li>
   <li>Orientation commands on the horizontal toolbar affect subsequent captures. To apply and confirm orientation immediately, either perform a Single Shot or restart live capture.</li>
 </ul>
@@ -116,13 +118,21 @@ The vertical toolbar toggles visual overlays and tools used to inspect the image
   <thead><tr><th>Action</th><th>Shortcut</th></tr></thead>
   <tbody>
     <tr><td>Toggle Crosshair</td><td><span class="kbd">C</span></td></tr>
-    <tr><td>Toggle FWHM overlay</td><td><span class="kbd">F</span></td></tr>
-    <tr><td>Focus Center (requires FWHM Sum)</td><td><span class="kbd">Ctrl+F</span></td></tr>
+    <tr><td>Toggle FWHM (spot analysis card)</td><td><span class="kbd">F</span></td></tr>
+    <tr><td>Toggle Focus Center</td><td><span class="kbd">Ctrl+F</span></td></tr>
+    <tr><td>Copy spot analysis to the clipboard</td><td><span class="kbd">Ctrl+Shift+C</span></td></tr>
     <tr><td>Toggle Annulus</td><td><span class="kbd">A</span></td></tr>
     <tr><td>Toggle Grid Mesh</td><td><span class="kbd">Ctrl+G</span></td></tr>
     <tr><td>Toggle Circle Mesh</td><td><span class="kbd">Ctrl+C</span></td></tr>
     <tr><td>Rotate 90° CW (applies to next capture)</td><td><span class="kbd">Ctrl+R</span></td></tr>
     <tr><td>Rotate 90° CCW (applies to next capture)</td><td><span class="kbd">Ctrl+Shift+R</span></td></tr>
+    <tr><td>Pixel values in the pixels (at high zoom)</td><td><span class="kbd">V</span></td></tr>
+    <tr><td>Start / stop live view</td><td><span class="kbd">L</span></td></tr>
+    <tr><td>Start measurement (focus scan)</td><td><span class="kbd">M</span></td></tr>
+    <tr><td>Open a TIFF image</td><td><span class="kbd">Ctrl+O</span></td></tr>
+    <tr><td>Work Station settings</td><td><span class="kbd">F2</span></td></tr>
+    <tr><td>Help (this guide)</td><td><span class="kbd">F1</span></td></tr>
+    <tr><td>Full screen</td><td><span class="kbd">F11</span></td></tr>
   </tbody>
 </table>
 
