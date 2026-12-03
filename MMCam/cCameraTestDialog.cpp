@@ -3,6 +3,7 @@
 #endif
 
 #include "cCameraTestDialog.h"
+#include "HelpLauncher.h"
 
 #include <wx/dirdlg.h>
 #include <wx/filedlg.h>
@@ -267,6 +268,10 @@ auto cCameraTestDialog::CreateControls() -> void
 		for (auto* b : { m_LoadBtn, m_SaveBtn, m_ResumeBtn, m_OpenFolderBtn })
 			buttons->Add(b, 0, wxRIGHT, FromDIP(4));
 		buttons->AddStretchSpacer();
+		auto* helpBtn = new wxButton(this, wxID_HELP, "Help");
+		helpBtn->SetToolTip("Open the Camera test chapter of the user guide in your web browser.");
+		helpBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { HelpLauncher::Open("camera-test", this); });
+		buttons->Add(helpBtn, 0, wxRIGHT, FromDIP(12));
 		for (auto* b : { m_StartBtn, m_StopBtn, m_CloseBtn })
 			buttons->Add(b, 0, wxLEFT, FromDIP(4));
 

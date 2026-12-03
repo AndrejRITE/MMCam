@@ -27,11 +27,15 @@ Name: "install_vcredist"; Description: "Install Microsoft Visual C++ 2015-2022 R
 [Dirs]
 Name: "{localappdata}\Programs"; Permissions: users-full
 
+[InstallDelete]
+; The help used to be a wxWidgets help archive; it is now the Help folder
+Type: files; Name: "{app}\About.zip"
+
 [Files]
 Source: "{#OutputDir}\src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#OutputDir}\hwlibs\*"; DestDir: "{app}\hwlibs"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#OutputDir}\pixet.ini"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#OutputDir}\About.zip"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#OutputDir}\Help\*"; DestDir: "{app}\Help"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#OutputDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#OutputDir}\keyfile.sqlite"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#OutputDir}\{#RepoName}.exe"; DestDir: "{app}"; Flags: ignoreversion

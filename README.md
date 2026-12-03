@@ -15,7 +15,7 @@ MMCam is a software application for processing and visualizing raw image data ac
 - Automated report generation
 - Integrated camera and stage control (step-capture functionality)
 
-![Screenshot of the main application window.](/MMCam/src/About/img/main_app_window.png)
+![Screenshot of the main application window.](/MMCam/src/Help/img/main_app_window.png)
 
 ## Important notes
 

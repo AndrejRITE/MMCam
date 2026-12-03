@@ -417,65 +417,9 @@ void cMain::InitComponents()
 
 auto cMain::InitializeAboutHTML() -> void
 {
-	constexpr auto help_zip_not_found = [](wxString file_name)
-		{
-			wxString title = "Help file not found";
-			wxMessageBox
-			(
-				wxT("Can't find the " + file_name + " file inside the application's folder."),
-				title,
-				wxICON_ERROR
-			);
-		};
-
-	std::string help_filename = "About.zip";
-
-	std::filesystem::path currentPath = std::filesystem::current_path();
-
-	std::filesystem::path filePath = currentPath / help_filename;
-
-	m_HelpController = std::make_unique<wxHtmlHelpController>();
-
-#ifndef _DEBUG
-	// Check if help file exists
-	if (!std::filesystem::exists(filePath))
-	{
-		help_zip_not_found(wxString(help_filename));
-		return;
-	}
-#endif // !_DEBUG
-
-	wxFileSystem::AddHandler(new wxZipFSHandler);
-	m_HelpController->UseConfig(wxConfig::Get());
-	m_HelpController->SetTempDir(".");
-	bool result{};
-	wxString file_path_wxstr{};
-
-#ifdef _DEBUG
-	file_path_wxstr = wxString("D:\\Projects\\RIGAKU\\MMCam\\MMCam\\src\\About\\");
-	auto main_book = file_path_wxstr + "index.hhp";
-	auto file_name = wxFileName(main_book);
-	result = m_HelpController->AddBook(file_name);
-#else
-	file_path_wxstr = wxString(filePath);
-	auto file_name = wxFileName(file_path_wxstr);
-	result = m_HelpController->AddBook(file_name);
-#endif // _DEBUG
-	if (!result)
-	{
-#ifdef USE_LOGGER
-		if (!IsLoggingWindowBusy())
-			m_Logger->AppendLog("File " + wxString(help_filename) + " was not found in the application's directory.", LoggerVariables::RED_TEXT);
-#endif // USE_LOGGER
-		help_zip_not_found(wxString(help_filename));
-		return;
-	}
-
-#ifdef _DEBUG
-	// m_HelpController->DisplayContents();
-#endif // _DEBUG
-
-	m_MenuBar->menu_help->Enable(MainFrameVariables::ID::MENUBAR_HELP_ABOUT, true);
+	// The user guide is a static web site in the "Help" folder next to the executable and
+	// opens in the default browser (see HelpLauncher.h); the menu item is enabled when present.
+	m_MenuBar->menu_help->Enable(MainFrameVariables::ID::MENUBAR_HELP_ABOUT, HelpLauncher::IsAvailable());
 }
 
 void cMain::CreateMenuBarOnFrame()
@@ -797,8 +741,8 @@ void cMain::CreateMenuBarOnFrame()
 			(
 				m_MenuBar->menu_help,
 				MainFrameVariables::ID::MENUBAR_HELP_ABOUT,
-				"About MMCam\tF1",
-				"Open an HTML Help"
+				"MMCam Help\tF1",
+				"Open the user guide in your web browser"
 			);
 
 			// Setting a bitmap to the Binning menu item
@@ -4597,8 +4541,7 @@ auto cMain::OnEnableDarkMode(wxCommandEvent& evt) -> void
 
 auto cMain::OnAbout(wxCommandEvent& evt) -> void
 {
-	m_HelpController->DisplayContents();
-	m_HelpController->GetFrame()->Maximize();
+	HelpLauncher::Open(wxEmptyString, this);
 }
 
 auto cMain::OnApplicationVersion(wxCommandEvent& evt) -> void

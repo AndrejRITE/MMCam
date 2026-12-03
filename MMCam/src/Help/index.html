@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMCam Help</title>
+<meta name="description" content="User guide for MMCam: camera control, live preview, focal-spot analysis, focus scans and camera testing.">
+<link rel="stylesheet" href="assets/help.css">
+<script src="assets/help.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menu" aria-label="Menu">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
+  <a class="brand" href="#overview"><span class="brand-mark">MM</span>MMCam <small>Help</small></a>
+  <div class="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Search the help" autocomplete="off" aria-label="Search">
+    <span class="hint">/</span>
+    <div class="results" id="results"></div>
+  </div>
+  <button class="icon-btn" id="theme" aria-label="Switch light / dark theme" title="Switch light / dark theme">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+</header>
+
+<nav class="sidebar" id="nav" aria-label="Contents"></nav>
+
+<div class="main">
+<main class="content" id="content">
+
+<!-- =================================================================== GETTING STARTED -->
+
+<section class="page" id="overview" data-group="Getting started" data-title="Welcome">
+  <div class="hero">
+    <h1>MMCam</h1>
+    <p>Camera control, live imaging and focal-spot analysis for X-ray optics and imaging experiments, with motorised stages, automated focus scans and unattended camera characterisation.</p>
+    <div class="chips">
+      <span class="chip">Moravian Instruments</span><span class="chip">Ximea</span><span class="chip">Tucsen</span><span class="chip">Advacam</span>
+      <span class="chip">Standa &amp; Xeryon stages</span><span class="chip">100+ MP sensors</span>
+    </div>
+  </div>
+
+  <p class="lead">This guide explains every part of MMCam, from connecting a camera to measuring a focal spot and running a full camera test. Use the search box (press <kbd>/</kbd>) or pick a topic below.</p>
+
+  <div class="cards">
+    <a class="card" href="#quick-start"><div class="ic">🚀</div><h3>Quick start</h3><p>From start-up to the first saved image in a few steps.</p></a>
+    <a class="card" href="#main-window"><div class="ic">🗺️</div><h3>Main window tour</h3><p>What every area of the window is for.</p></a>
+    <a class="card" href="#camera"><div class="ic">📷</div><h3>Camera &amp; live view</h3><p>Exposure, cooling, binning, single shots and live capture.</p></a>
+    <a class="card" href="#preview"><div class="ic">🔍</div><h3>Preview &amp; navigation</h3><p>Zoom, pan, minimap, overlays and display levels.</p></a>
+    <a class="card" href="#spot-analysis"><div class="ic">🎯</div><h3>Spot analysis</h3><p>FWHM, HEW, D4σ, encircled energy and focus tools.</p></a>
+    <a class="card" href="#focus-scan"><div class="ic">📈</div><h3>Focus scans</h3><p>Move a stage, capture and find the best focus automatically.</p></a>
+    <a class="card" href="#camera-test"><div class="ic">🧪</div><h3>Camera test</h3><p>Unattended acquisition for read noise, dark current and linearity.</p></a>
+    <a class="card" href="#shortcuts"><div class="ic">⌨️</div><h3>Keyboard shortcuts</h3><p>Every shortcut on one page.</p></a>
+  </div>
+
+  <h2 id="what-is-mmcam">What MMCam does</h2>
+  <ul>
+    <li><strong>Camera control</strong> — cooling, exposure, binning, region of interest and telemetry for scientific cameras.</li>
+    <li><strong>Live preview</strong> that stays fast on very large sensors, with histogram-based display levels and many colormaps.</li>
+    <li><strong>Analysis tools</strong> — line profiles, a robust focal-spot analysis (FWHM, HEW, D4σ, encircled energy), annuli and alignment meshes.</li>
+    <li><strong>Measurements</strong> — scans that move a stage, capture at every position and find the best focus.</li>
+    <li><strong>Camera test</strong> — unattended, resumable acquisition plans for detector characterisation.</li>
+    <li><strong>Spectroscopy mode</strong> — single-photon event counting into an energy (ADU) histogram.</li>
+    <li><strong>Reports</strong> — PDF reports for optics with flat-field-corrected images and focus plots.</li>
+  </ul>
+
+  <div class="callout tip"><b>Tip</b>This help opens in your web browser from <span class="ui">Help → About MMCam</span> or with <kbd>F1</kbd>. It works offline and can be printed (every topic prints on its own page).</div>
+</section>
+
+<section class="page" id="quick-start" data-group="Getting started" data-title="Quick start">
+  <div class="crumb">Getting started</div>
+  <h1>Quick start</h1>
+  <p class="lead">The typical path from launching MMCam to a measured focal spot.</p>
+
+  <ol class="steps">
+    <li><strong>Choose the work station.</strong> At start-up the <span class="ui">Settings</span> dialog asks which work station (camera and stages) to use. Pick it and press <span class="ui">OK</span>. See <a href="#work-station">Work station settings</a>.</li>
+    <li><strong>Wait for initialisation.</strong> MMCam connects the camera and stages and starts <strong>live view</strong> automatically.</li>
+    <li><strong>Set the camera.</strong> In the <span class="ui">Camera</span> tab set the sensor temperature and exposure (press <kbd>Enter</kbd>), choose binning and a colormap. See <a href="#camera">Camera &amp; live view</a>.</li>
+    <li><strong>Adjust the display.</strong> Drag the black and white levels in the <a href="#histogram">histogram</a>; zoom and pan the <a href="#preview">preview</a> with the mouse wheel and drag.</li>
+    <li><strong>Align and focus.</strong> Switch on the <a href="#line-profile">line profile</a>, <a href="#spot-analysis">FWHM and Focus Center</a> or the <a href="#meshes">meshes</a>; move the optics with the <a href="#stages">stage controls</a>.</li>
+    <li><strong>Choose an output folder.</strong> In the <span class="ui">Measurement</span> panel press the folder button next to <span class="ui">Output directory</span>.</li>
+    <li><strong>Capture.</strong> Press <span class="ui">Single shot</span> (<kbd>S</kbd>) to save one image, or run a <a href="#focus-scan">focus scan</a> (<kbd>M</kbd>) to find the best focus automatically.</li>
+  </ol>
+
+  <div class="callout"><b>Working without a camera</b>You can open saved TIFF images with <span class="ui">File → Open</span> (<kbd>Ctrl+O</kbd>) and use every viewing and analysis tool on them.</div>
+</section>
+
+<section class="page" id="main-window" data-group="Getting started" data-title="Main window tour">
+  <div class="crumb">Getting started</div>
+  <h1>Main window tour</h1>
+  <p class="lead">The window is organised around the image: tools on the left, camera and measurement controls on the right, display levels at the bottom.</p>
+
+  <figure><img src="img/main_window_tour.png" alt="Main window with numbered areas"><figcaption>The main window. The numbers match the list below.</figcaption></figure>
+
+  <ul class="legend">
+    <li><span class="n">1</span><span><strong>Menu bar</strong> — files, capture commands, tools, window and help. See <a href="#shortcuts">shortcuts</a>.</span></li>
+    <li><span class="n">2</span><span><strong>Orientation toolbar</strong> — rotate and mirror the image (<a href="#orientation">details</a>).</span></li>
+    <li><span class="n">3</span><span><strong>Tools toolbar</strong> — line profile, Focus Center, FWHM, annulus (top) and grid / circle meshes (bottom).</span></li>
+    <li><span class="n">4</span><span><strong>Preview</strong> — the current frame; zoom with the wheel, drag to pan (<a href="#preview">details</a>).</span></li>
+    <li><span class="n">5</span><span><strong>Image statistics</strong> — min, max, sum, mean, std. dev., clipped and saturated pixels.</span></li>
+    <li><span class="n">6</span><span><strong>Scale bar</strong> — physical length from pixel size and binning.</span></li>
+    <li><span class="n">7</span><span><strong>Camera tabs</strong> — Camera, ROI, Parameters, Spectroscopy, Postprocessing (use the arrows to reach the last ones).</span></li>
+    <li><span class="n">8</span><span><strong>Camera controls</strong> — temperature, exposure, binning, colormap, Single shot, Live view.</span></li>
+    <li><span class="n">9</span><span><strong>Measurement</strong> — output folder and scan definition.</span></li>
+    <li><span class="n">10</span><span><strong>Report… / Start measurement</strong> buttons.</span></li>
+    <li><span class="n">11</span><span><strong>Histogram</strong> — black / white display levels (<a href="#histogram">details</a>).</span></li>
+    <li><span class="n">12</span><span><strong>Status bar</strong> — pixel position and value under the cursor, progress and messages.</span></li>
+  </ul>
+
+  <div class="callout">When stages are configured, their controls (<span class="ui">Detector</span>, <span class="ui">Optics</span>, <span class="ui">Aux</span>) and a red <span class="ui">STOP</span> button appear at the top of the right panel. See <a href="#stages">Stage control</a>.</div>
+</section>
+
+<section class="page" id="work-station" data-group="Getting started" data-title="Work station settings">
+  <div class="crumb">Getting started</div>
+  <h1>Work station settings</h1>
+  <p class="lead">A work station is a preset that names one camera and up to nine motorised axes. It is chosen at start-up and can be changed at any time with <kbd>F2</kbd>.</p>
+
+  <div class="side">
+    <figure><img src="img/settings_dialog.png" alt="Settings dialog"><figcaption>Edit → Settings (F2)</figcaption></figure>
+    <div>
+      <table class="wrap">
+        <tr><th>Field</th><th>Meaning</th></tr>
+        <tr><td>Work Station</td><td>The preset to activate.</td></tr>
+        <tr><td>Detector / Optics / Aux</td><td>Up to three motors per group (X, Y, Z) with their serial number (<span class="ui">S/N</span>) and calibration (<span class="ui">Steps/mm</span>).</td></tr>
+        <tr><td>Camera</td><td>The camera the preset uses.</td></tr>
+        <tr><td>OK / Cancel</td><td>Apply the preset and (re)connect the hardware, or close without changes.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <h2 id="ws-reconnect">Reconnecting the camera or stages</h2>
+  <ol class="steps">
+    <li>Press <kbd>F2</kbd> and select the preset.</li>
+    <li>Check that the serial numbers and the camera match the connected hardware.</li>
+    <li>Press <span class="ui">OK</span>. MMCam reconnects and restarts live view.</li>
+  </ol>
+
+  <div class="callout warn"><b>Calibration</b>Do not change <span class="ui">Steps/mm</span> without a validated calibration: a wrong value moves the stage to wrong positions and makes scan positions incorrect.</div>
+  <p>The pixel size of the camera, set in the work station, is used for every length in micrometres (scale bar, FWHM, HEW, …). It is multiplied by the current binning.</p>
+</section>
+
+<!-- =================================================================== ACQUISITION -->
+
+<section class="page" id="camera" data-group="Acquisition" data-title="Camera &amp; live view">
+  <div class="crumb">Acquisition</div>
+  <h1>Camera &amp; live view</h1>
+  <p class="lead">The <span class="ui">Camera</span> tab sets how frames are acquired. Its controls are enabled once a camera is connected.</p>
+
+  <div class="side">
+    <figure><img src="img/panel_camera.png" alt="Camera tab"><figcaption>Camera tab and Measurement panel</figcaption></figure>
+    <div>
+      <dl>
+        <dt class="ui">Sensor temperature [°C]</dt>
+        <dd>Target temperature of a cooled sensor (−50 … 50 °C). Press <kbd>Enter</kbd> to start cooling; the status bar shows the progress (“Cooling: … → …”, then “Temperature stable at …”).</dd>
+        <dt class="ui">Exposure [ms]</dt>
+        <dd>Exposure time of one frame (1 … 1 000 000 ms). A running live view restarts with the new value.</dd>
+        <dt class="ui">Binning</dt>
+        <dd>Combines N × N pixels (1, 2, 4, 8). Pixels are averaged by default; summing can be selected in <code>MMCam.ini</code> (<code>binning_sum_mode</code>).</dd>
+        <dt class="ui">Colormap</dt>
+        <dd>Palette for displaying the image (grayscale, inverted, jet, hot, cool, winter, copper, ImageJ 16 colours). It never changes the data.</dd>
+      </dl>
+    </div>
+  </div>
+
+  <h2 id="single-shot">Single shot</h2>
+  <p><span class="ui">Single shot</span> (<kbd>S</kbd>) captures one frame and saves it as a 16-bit TIFF in the output directory (MMCam asks for a folder if none is set). A running live view pauses for the shot and resumes afterwards.</p>
+  <p>File name: <code>ss_14H_01M_23S_100000us.tif</code> (time of the shot and exposure in µs). The saved image includes binning, the <a href="#postprocessing">postprocessing</a> corrections and the <a href="#orientation">orientation</a>.</p>
+
+  <h2 id="live-view">Live view</h2>
+  <p><span class="ui">Live view</span> (<kbd>L</kbd>) captures frames continuously; the button then reads <span class="ui">Stop live view</span>. Live view starts automatically after the camera is initialised. While it runs, settings that would disturb the acquisition (binning, ROI, postprocessing, Single shot, Start measurement) are disabled.</p>
+
+  <h3 id="live-save">Saving live frames</h3>
+  <p>Tick <span class="ui">Save images captured during live view</span> to write every live frame to the output directory as <code>lv_10H_05M_00S_100000us_0001_2048x2048.tif</code> (start time, exposure, frame number, size).</p>
+  <div class="callout warn"><b>Note</b>Live frames are only saved when an output directory is set. Without one nothing is written and no message is shown. Watch disk usage: large sensors produce hundreds of MB per second.</div>
+</section>
+
+<section class="page" id="roi" data-group="Acquisition" data-title="Region of interest (ROI)">
+  <div class="crumb">Acquisition</div>
+  <h1>Region of interest (ROI)</h1>
+  <p class="lead">Read out only part of the sensor to reduce data volume and, on cameras with hardware ROI, increase the frame rate.</p>
+
+  <div class="side">
+    <figure><img src="img/panel_roi.png" alt="ROI tab"><figcaption>ROI tab</figcaption></figure>
+    <div>
+      <table class="wrap">
+        <tr><th>Control</th><th>Meaning</th></tr>
+        <tr><td>Centrical</td><td>Keeps the ROI centred on the sensor; X and Y are then set automatically.</td></tr>
+        <tr><td>X, Y</td><td>Top-left corner in sensor pixels (1-based).</td></tr>
+        <tr><td>Width, Height</td><td>Size of the ROI in pixels.</td></tr>
+        <tr><td>↻ (reset)</td><td>Back to the full sensor.</td></tr>
+      </table>
+      <p>Values are clamped to the sensor, applied immediately and the ROI is outlined in the preview. On cameras without hardware ROI the full frame is read and cropped in software (same image, no speed gain).</p>
+      <p>The ROI cannot be changed while live view or a measurement is running.</p>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="parameters" data-group="Acquisition" data-title="Parameters &amp; telemetry">
+  <div class="crumb">Acquisition</div>
+  <h1>Parameters &amp; telemetry</h1>
+  <p class="lead">Read-only information about the connected camera, updated during operation.</p>
+
+  <div class="side">
+    <figure><img src="img/panel_parameters.png" alt="Parameters tab"><figcaption>Parameters tab</figcaption></figure>
+    <div>
+      <p>The table lists the camera <span class="ui">ID</span>, <span class="ui">Firmware Version</span>, bit <span class="ui">Depth</span>, <span class="ui">Sensor Temperature</span>, <span class="ui">Supply Voltage</span>, <span class="ui">Power Utilization</span>, the sensor size in pixels and micrometres, and the shortest and longest exposure.</p>
+      <h3 id="telemetry">Camera telemetry</h3>
+      <p>Cameras that report it show a <strong>telemetry chart</strong> at the top of the tab: sensor temperature and cooler power over the last 5 minutes, with the latest values in the corners. Hover the chart for the values at a given time. A cooler running at 100 % power that cannot reach the set temperature usually means the target is too low for the ambient conditions.</p>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="postprocessing" data-group="Acquisition" data-title="Postprocessing">
+  <div class="crumb">Acquisition</div>
+  <h1>Postprocessing</h1>
+  <p class="lead">Corrections applied to every frame shown in the preview and to single shots and saved live frames.</p>
+
+  <div class="side">
+    <figure><img src="img/panel_postprocessing.png" alt="Postprocessing tab"><figcaption>Postprocessing tab (use the tab arrows to reach it)</figcaption></figure>
+    <div>
+      <h3 id="background">Background subtraction</h3>
+      <p>Tick <span class="ui">Enable</span> and choose a TIFF background (dark) image. It must have exactly the size of the sensor. The background is subtracted from every frame.</p>
+      <h3 id="flat-field">Flat field correction</h3>
+      <p>Tick <span class="ui">Enable</span>; MMCam asks for a <span class="ui">Hi-Gain Flat Field</span> (bright) and a <span class="ui">Lo-Gain Flat Field</span> (dark) image. Each frame is corrected as</p>
+      <pre><code>corrected = (image − Lo) × mean(Hi − Lo) / (Hi − Lo)</code></pre>
+      <h3 id="median">Smooth</h3>
+      <p><span class="ui">Enable Median Blur</span> removes isolated hot pixels and salt-and-pepper noise (3 × 3 by default, <code>median_blur_ksize</code> in <code>MMCam.ini</code>).</p>
+    </div>
+  </div>
+
+  <div class="callout"><b>Applies to</b>Preview, single shots and saved live frames. Images saved by a <a href="#focus-scan">measurement</a> and by the <a href="#camera-test">camera test</a> are raw (measurements: ROI crop and binning only).</div>
+  <p>Postprocessing can only be changed while live view is stopped.</p>
+</section>
+
+<section class="page" id="orientation" data-group="Acquisition" data-title="Image orientation">
+  <div class="crumb">Acquisition</div>
+  <h1>Image orientation</h1>
+  <p class="lead">Rotate or mirror the camera image, e.g. to match the orientation of the experiment.</p>
+  <table>
+    <tr><th>Command</th><th>Shortcut</th><th>Effect</th></tr>
+    <tr><td>Rotate 90° CCW</td><td><kbd>Ctrl+Shift+R</kbd></td><td>Rotates new frames 90° anticlockwise</td></tr>
+    <tr><td>Rotate 90° CW</td><td><kbd>Ctrl+R</kbd></td><td>Rotates new frames 90° clockwise</td></tr>
+    <tr><td>Mirror Horizontally</td><td>—</td><td>Flips left ↔ right</td></tr>
+    <tr><td>Mirror Vertically</td><td>—</td><td>Flips top ↔ bottom</td></tr>
+  </table>
+  <p>The commands are in the toolbar above the preview and in <span class="ui">Tools → Transformation</span>. They are remembered between sessions; selecting an active rotation again switches it off. Orientation applies to newly captured frames, so take a single shot or restart live view to see the change.</p>
+</section>
+
+<section class="page" id="stages" data-group="Acquisition" data-title="Stage control">
+  <div class="crumb">Acquisition</div>
+  <h1>Stage control</h1>
+  <p class="lead">When the work station has motorised axes, the <span class="ui">Detector</span>, <span class="ui">Optics</span> and <span class="ui">Aux</span> notebooks appear at the top of the right panel.</p>
+  <table class="wrap">
+    <tr><th>Control</th><th>Use</th></tr>
+    <tr><td>Absolute [mm] + Set</td><td>Type a position and press <span class="ui">Set</span> (or <kbd>Enter</kbd>) to move there.</td></tr>
+    <tr><td>Relative [mm] − / +</td><td>Move by the step in the field, backwards or forwards.</td></tr>
+    <tr><td>Jump: centre / home</td><td>Move to the centre or the home position of the axis.</td></tr>
+    <tr><td>STOP</td><td>Stops all motors immediately.</td></tr>
+  </table>
+  <p>Only axes with a configured serial number are enabled; unused groups are hidden. While a stage moves, the stage controls are disabled until it arrives.</p>
+</section>
+
+<!-- =================================================================== VIEWING -->
+
+<section class="page" id="preview" data-group="Viewing" data-title="Preview &amp; navigation">
+  <div class="crumb">Viewing</div>
+  <h1>Preview &amp; navigation</h1>
+  <p class="lead">The preview stays fast for sensors of 100 megapixels and more: only the visible pixels are drawn, so zooming, panning and level changes take a few milliseconds.</p>
+
+  <figure><img src="img/preview_overview.png" alt="Main window with an opened image"><figcaption>An out-of-focus ring with the statistics, scale bar and histogram.</figcaption></figure>
+
+  <h2 id="mouse">Mouse and keyboard</h2>
+  <table class="wrap">
+    <tr><th>Action</th><th>How</th></tr>
+    <tr><td>Zoom</td><td>Mouse wheel over the image; the point under the cursor stays in place.</td></tr>
+    <tr><td>Pan</td><td>Drag with the left button while zoomed in.</td></tr>
+    <tr><td>Jump to a place</td><td>Click or drag in the <strong>minimap</strong> (top-right, while zoomed in).</td></tr>
+    <tr><td>Pixel value</td><td>Shown in the status bar: <code>x, y, value</code> (1-based).</td></tr>
+    <tr><td>Values in the pixels</td><td><span class="ui">Tools → Value Displaying</span> (<kbd>V</kbd>), visible at the highest zoom.</td></tr>
+    <tr><td>Place crosshair / annulus centre</td><td><kbd>Ctrl</kbd> + left click.</td></tr>
+    <tr><td>Open / save an image</td><td><kbd>Ctrl+O</kbd> opens a TIFF (8/16-bit, colour is converted to grey); <kbd>Ctrl+S</kbd> saves the current frame.</td></tr>
+  </table>
+
+  <h2 id="minimap">Zoomed view and minimap</h2>
+  <figure><img src="img/preview_zoom_minimap.png" alt="Zoomed preview with minimap"><figcaption>While zoomed in, the minimap shows where you are.</figcaption></figure>
+  <p>The minimap shows the whole image with the visible part outlined in blue; the rest is dimmed. Below it are the zoom (100 % = one image pixel per screen pixel) and the image pixel at the centre of the view. Click or drag in the minimap to move the view; it stops at the image edges.</p>
+
+  <h2 id="overlays">Overlays</h2>
+  <table class="wrap">
+    <tr><th>Overlay</th><th>Meaning</th></tr>
+    <tr><td>Image statistics</td><td>Min, max, sum, mean and standard deviation of the frame, black-clipped (0) and saturated pixels. Saturation is counted at the data’s real bit depth (12-bit data stored in 16-bit files saturates at 4095). Toggle: <span class="ui">Tools → Image Statistics</span>.</td></tr>
+    <tr><td>Scale bar</td><td>A round length (1, 2 or 5 × 10ⁿ) in nm, µm, mm or m from the pixel size and binning.</td></tr>
+    <tr><td>Image size</td><td>Width and height in pixels when the whole image is visible.</td></tr>
+    <tr><td>FPS</td><td>Current and average frame rate and frame count (<span class="ui">Tools → FPS</span>).</td></tr>
+    <tr><td>Minimap</td><td>Position of the view (while zoomed in).</td></tr>
+    <tr><td>ROI</td><td>Outline of the region of interest.</td></tr>
+  </table>
+</section>
+
+<section class="page" id="histogram" data-group="Viewing" data-title="Histogram &amp; display levels">
+  <div class="crumb">Viewing</div>
+  <h1>Histogram &amp; display levels</h1>
+  <p class="lead">The histogram shows the distribution of pixel values and sets the black and white levels of the preview. Levels only change the display, never the data.</p>
+
+  <figure><img src="img/histogram_panel.png" alt="Histogram panel"><figcaption>Black (left) and white (right) levels with value pills; statistics and chips on the right.</figcaption></figure>
+
+  <h2 id="hist-controls">Controls</h2>
+  <table class="wrap">
+    <tr><th>Action</th><th>How</th></tr>
+    <tr><td>Move a level</td><td>Drag the handle (line or triangle). The preview follows while you drag.</td></tr>
+    <tr><td>Select a range</td><td><kbd>Shift</kbd> + drag across the values to display.</td></tr>
+    <tr><td>Zoom / pan the axis</td><td>Mouse wheel / drag anywhere else.</td></tr>
+    <tr><td>Linear ↔ log counts</td><td><span class="ui">LIN/LOG</span> chip, right-click, or <kbd>Ctrl</kbd> + wheel.</td></tr>
+    <tr><td>Automatic levels</td><td><span class="ui">RESET</span> chip or double-click.</td></tr>
+    <tr><td>Read a value</td><td>Hover the plot for the value and pixel count.</td></tr>
+  </table>
+
+  <h2 id="hist-manual">Automatic and manual levels</h2>
+  <p>With <span class="ui">AUTO</span> the levels follow every new frame; the automatic range ignores the most extreme 0.002 % of pixels so a few hot pixels do not stretch the display. As soon as you move a level the chip shows <span class="ui">RESET</span> and the levels stay fixed for all following frames — ideal for comparing frames while focusing. The curve is scaled to its main peak, and <span class="ui">Mean / Median / Mode</span> of the frame are shown next to the chips.</p>
+</section>
+
+<!-- =================================================================== ANALYSIS -->
+
+<section class="page" id="line-profile" data-group="Analysis" data-title="Line profile">
+  <div class="crumb">Analysis</div>
+  <h1>Line profile (crosshair)</h1>
+  <p class="lead">Intensity along a row (green) and a column (orange) through a point you choose — the quickest way to judge alignment, symmetry and sharpness.</p>
+
+  <figure><img src="img/tool_line_profile.png" alt="Line profile on a ring"><figcaption>Row and column profiles through an out-of-focus ring, averaged over 15 px.</figcaption></figure>
+
+  <h2 id="lp-use">Using it</h2>
+  <ul>
+    <li>Toggle with the first tool button, <span class="ui">Tools → Intensity Profile → Crosshair</span> or <kbd>C</kbd>.</li>
+    <li><strong>Drag a line</strong> to move it (the cursor changes to ↔ or ↕ near a line), or <strong>drag the white handle</strong> where the lines cross to move both. <kbd>Ctrl</kbd> + click places the crossing directly.</li>
+    <li>Each profile card shows the row/column (1-based), the averaging width, the scale and a pill with the value at the crossing. Zoomed out, each screen pixel shows the min and max of the pixels it covers, so narrow peaks never disappear.</li>
+  </ul>
+
+  <h2 id="lp-settings">Settings (Crosshair tab)</h2>
+  <dl>
+    <dt class="ui">Averaging Width [px]</dt><dd>Rows / columns averaged into each profile, shown on the image as a light band. Wider = less noise.</dd>
+    <dt class="ui">Adaptive Scaling</dt><dd>On: the scale spans the profile’s own range (weak signals become readable). Off: the full camera range, so profiles are comparable between frames.</dd>
+  </dl>
+</section>
+
+<section class="page" id="spot-analysis" data-group="Analysis" data-title="Spot analysis (FWHM, HEW)">
+  <div class="crumb">Analysis</div>
+  <h1>Spot analysis — FWHM, HEW and focus</h1>
+  <p class="lead">A robust analysis of the focal spot shared by the FWHM and Focus Center tools and by focus scans. It works for compact spots and for out-of-focus rings, ignores hot pixels and warns when a result needs care.</p>
+
+  <figure><img src="img/tool_focus_center.png" alt="Focus Center overlay"><figcaption>Best focus of a focusing X-ray optic: FWHM bars, HEW circle (pink), EE80 circle (violet) and D4σ ellipse (blue).</figcaption></figure>
+
+  <h2 id="sa-tools">The two tools</h2>
+  <table class="wrap">
+    <tr><th>Tool</th><th>Shows</th></tr>
+    <tr><td><strong>FWHM</strong> <kbd>F</kbd></td><td>The <strong>Spot analysis card</strong> (top-left) and the horizontal / vertical FWHM bars across the spot.</td></tr>
+    <tr><td><strong>Focus Center</strong> <kbd>Ctrl+F</kbd></td><td>Centroid (white cross), HEW circle, EE80 circle, D4σ ellipse and the report crop window. Works with or without FWHM.</td></tr>
+  </table>
+
+  <div class="side">
+    <figure><img src="img/spot_analysis_card.png" alt="Spot analysis card"><figcaption>The Spot analysis card</figcaption></figure>
+    <div>
+      <p>The card lists FWHM, D4σ and centroid for X and Y; then HEW, EE80, ellipticity and orientation, peak, background ± noise, SNR, integrated signal and saturated pixels. Lengths are in µm (pixel size × binning), or px if no pixel size is set.</p>
+      <p>The small plots are the X and Y profiles through the centroid (FWHM span shaded, half maximum dashed) and the encircled-energy curve with the 50 % and 80 % radii.</p>
+      <p><strong>Copy the results</strong> with <span class="ui">Tools → Copy Spot Analysis</span> (<kbd>Ctrl+Shift+C</kbd>): all values as tab-separated text for Excel, Origin or a notebook. The card confirms with “✓ Copied”.</p>
+    </div>
+  </div>
+
+  <h2 id="sa-method">How the spot is found</h2>
+  <ol>
+    <li><strong>Background and noise</strong> from a band along the image border: median and 1.4826 × median absolute deviation (equals σ for Gaussian noise, robust to bright pixels).</li>
+    <li><strong>Signal pixels</strong>: above background + 5 × noise with at least one neighbour above that level, so single hot pixels never count.</li>
+    <li><strong>Centroid and moments</strong> refined iteratively in a window of ±1.5 × D4σ around the centroid (ISO 11146), using pixels above background + 3 × noise.</li>
+  </ol>
+
+  <h2 id="sa-definitions">Definitions</h2>
+  <table class="wrap">
+    <tr><th>Quantity</th><th>Definition</th></tr>
+    <tr><td>Centroid X / Y</td><td>Intensity-weighted centre (background subtracted). Pixel <i>i</i> spans [<i>i</i>, <i>i</i>+1).</td></tr>
+    <tr><td>FWHM X / Y</td><td>Width at half maximum of a 3 px cut through the centroid, between the outermost crossings, interpolated to sub-pixel precision. For a ring ≈ outer ring diameter.</td></tr>
+    <tr><td>D4σ X / Y</td><td>4 × standard deviation of the intensity along X / Y (ISO 11146 beam width). Gaussian: D4σ ≈ 1.70 × FWHM.</td></tr>
+    <tr><td>D4σ major / minor, angle</td><td>Widths along the principal axes and orientation of the major axis.</td></tr>
+    <tr><td>Ellipticity</td><td>Minor / major D4σ; 1.00 = round.</td></tr>
+    <tr><td>HEW (EE50 Ø)</td><td>Half-energy width: diameter of the circle around the centroid holding 50 % of the signal — the standard figure of merit for X-ray optics.</td></tr>
+    <tr><td>EE80 Ø</td><td>Diameter holding 80 % of the signal.</td></tr>
+    <tr><td>Peak above bg</td><td>Highest 3 × 3 mean minus background; “raw” is the highest pixel value.</td></tr>
+    <tr><td>SNR</td><td>Peak above background / noise.</td></tr>
+    <tr><td>Integrated</td><td>Sum of the background-subtracted signal, in counts.</td></tr>
+    <tr><td>Saturated</td><td>Signal pixels at full scale (4095, 16383 or 65535).</td></tr>
+  </table>
+
+  <h2 id="sa-warnings">Warnings</h2>
+  <table class="wrap">
+    <tr><th>Message</th><th>What to do</th></tr>
+    <tr><td>Saturated pixels: widths may be overestimated</td><td>Reduce exposure (or source power) until no pixel is saturated.</td></tr>
+    <tr><td>Low signal-to-noise ratio</td><td>SNR &lt; 10: increase exposure or binning.</td></tr>
+    <tr><td>No spot above the background (5 sigma)</td><td>Check illumination, shutter, exposure and ROI.</td></tr>
+  </table>
+</section>
+
+<section class="page" id="annulus" data-group="Analysis" data-title="Annulus">
+  <div class="crumb">Analysis</div>
+  <h1>Annulus</h1>
+  <p class="lead">Ring-shaped regions (inner radius R1, outer radius R2) for annular measurements, e.g. of capillary optics.</p>
+  <div class="side">
+    <figure><img src="img/panel_annulus.png" alt="Annulus tab"><figcaption>Annulus tab</figcaption></figure>
+    <div>
+      <ul>
+        <li>Toggle with the annulus tool button or <kbd>A</kbd>.</li>
+        <li><strong>Add</strong> an annulus with the green ＋ button; it is centred on the detected spot. Remove the selected one with the pink − button.</li>
+        <li>Select a row in the table to make that annulus active; only the active one is drawn.</li>
+        <li>Set the centre with <span class="ui">X / Y [px]</span> or <kbd>Ctrl</kbd> + click in the preview; set <span class="ui">R1</span> &lt; <span class="ui">R2</span> in the radius fields.</li>
+        <li>The table lists the sum of the signal inside every annulus.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="meshes" data-group="Analysis" data-title="Grid &amp; circle meshes">
+  <div class="crumb">Analysis</div>
+  <h1>Grid &amp; circle meshes</h1>
+  <p class="lead">Visual references for centring optics and judging symmetry. Each mesh has its own centre.</p>
+
+  <figure><img src="img/tool_meshes.png" alt="Circle mesh centred on a ring"><figcaption>Circles centred on the beam while the grid stays on the image centre.</figcaption></figure>
+
+  <h2 id="mesh-settings">Settings</h2>
+  <table class="wrap">
+    <tr><th>Field</th><th>Meaning</th></tr>
+    <tr><td>Step / Ring step [px]</td><td>Spacing in image pixels (<kbd>Enter</kbd> applies). Follows the zoom; when zoomed out only every n-th line is drawn so the view stays clear.</td></tr>
+    <tr><td>Centre X / Y</td><td>Centre pixel (1-based). Leave empty (“auto”) to follow the image centre.</td></tr>
+    <tr><td>Image centre</td><td>Back to the middle of the image.</td></tr>
+    <tr><td>Crosshair position</td><td>Copies the crosshair position once (no permanent link).</td></tr>
+  </table>
+  <h2 id="mesh-drag">On the image</h2>
+  <p>Drag a mesh’s <strong>target marker</strong> to move its centre; the fields follow. Grid lines are labelled with the distance from the centre (axes in blue), circles with their radius. Toggle with <kbd>Ctrl+G</kbd> (grid) and <kbd>Ctrl+C</kbd> (circles).</p>
+</section>
+
+<!-- =================================================================== MEASUREMENTS -->
+
+<section class="page" id="focus-scan" data-group="Measurements" data-title="Focus scan (measurement)">
+  <div class="crumb">Measurements</div>
+  <h1>Focus scan (measurement)</h1>
+  <p class="lead">Move one stage in steps, capture and save an image at every position, analyse the spot and find the best focus automatically.</p>
+
+  <h2 id="scan-setup">Setting up</h2>
+  <ol class="steps">
+    <li>Set the <span class="ui">Output directory</span> in the Measurement panel.</li>
+    <li>Under <span class="ui">Scan (first axis) [mm]</span> choose the <span class="ui">Stage</span>. <span class="ui">Start</span> is set to its current position.</li>
+    <li>Enter <span class="ui">Start</span>, <span class="ui">Step</span> (≥ 0.001 mm) and <span class="ui">Finish</span>.</li>
+    <li>Set the exposure so the focused spot is <strong>not saturated</strong>.</li>
+    <li>Press <span class="ui">Start measurement</span> (<kbd>M</kbd>). Live view stops; the button reads <span class="ui">Stop measurement</span> until the scan ends.</li>
+  </ol>
+
+  <h2 id="scan-output">Output</h2>
+  <table class="wrap">
+    <tr><th>File</th><th>Contents</th></tr>
+    <tr><td><code>metadata_HHH_MMM_SSS.json</code></td><td>All stage positions, the scan definition, exposure and date.</td></tr>
+    <tr><td><code>img_01_…_1A_11_280.tif</code></td><td>One raw image per step (ROI crop and binning only). The name ends with the stage position, “.” replaced by “_”.</td></tr>
+    <tr><td><code>measurement_result_….bmp</code></td><td>Graph of horizontal and vertical FWHM and HEW per step with the <strong>best focus</strong> marked. Opens automatically.</td></tr>
+    <tr><td><code>measurement_result_….txt</code></td><td>Per step: position, FWHM X/Y, then HEW, EE80, D4σ, centroid, ellipticity, peak, background, noise, SNR, integrated signal, saturated pixels and a note. The last lines (<code>#</code>) give the best focus and the pixel size used.</td></tr>
+  </table>
+  <p>The <strong>best focus</strong> is the minimum of a parabola fitted to the HEW around its lowest point, interpolated between the steps. Example: a 13-step scan of a focusing optic went from an 830 µm ring to a 60 µm spot and placed the focus at 11.913 mm.</p>
+  <div class="callout tip"><b>For a good fit</b>Use a step that gives at least two points on each side of the minimum and keep the whole spot inside the image at every step.</div>
+</section>
+
+<section class="page" id="camera-test" data-group="Measurements" data-title="Camera test" data-badge="NEW">
+  <div class="crumb">Measurements</div>
+  <h1>Camera test</h1>
+  <p class="lead">An unattended, resumable acquisition for characterising a camera — read noise, dark current, linearity, gain — that runs overnight or over a weekend and leaves a clean, self-describing data set.</p>
+
+  <figure><img src="img/camera_test.png" alt="Camera test dialog"><figcaption>Tools → Camera Test… (Ctrl+T)</figcaption></figure>
+
+  <h2 id="ct-idea">How a test is described</h2>
+  <p>A test is a <strong>plan</strong>: a list of <strong>loops</strong>, outermost first. Each loop steps one parameter through a list of values; at every combination (a <strong>point</strong>) MMCam captures <span class="ui">Frames</span> raw frames. Example: an outer temperature loop (−10, 0, 10 °C) and an inner exposure loop (12 values from 1 ms to 300 s) give 36 points.</p>
+  <table class="wrap">
+    <tr><th>Parameter</th><th>Example values</th></tr>
+    <tr><td>Exposure [ms]</td><td><code>log 1 300000 12</code> &nbsp;|&nbsp; <code>0.1, 1, 10, 100</code></td></tr>
+    <tr><td>Sensor temperature [°C]</td><td><code>-10, 0, 10</code> &nbsp;|&nbsp; <code>step -10 10 5</code></td></tr>
+    <tr><td>Gain</td><td><code>0, 10, 20</code></td></tr>
+    <tr><td>Read mode</td><td><code>0, 1</code></td></tr>
+    <tr><td>Repeat</td><td><code>3</code> — repeats everything inside it 3 times</td></tr>
+  </table>
+
+  <h3 id="ct-syntax">Value syntax</h3>
+  <table class="wrap">
+    <tr><th>Form</th><th>Meaning</th></tr>
+    <tr><td><code>5</code></td><td>A single value.</td></tr>
+    <tr><td><code>lin 1 100 10</code></td><td>10 evenly spaced values from 1 to 100.</td></tr>
+    <tr><td><code>log 1 300000 12</code></td><td>12 logarithmically spaced values (3 significant digits).</td></tr>
+    <tr><td><code>step -10 10 5</code></td><td>−10, −5, 0, 5, 10.</td></tr>
+    <tr><td><code>0.1; log 1 300000 12</code></td><td>Items can be mixed with “,” or “;”.</td></tr>
+  </table>
+  <p>The <span class="ui">Expands to</span> column shows the resulting values immediately, and the <span class="ui">Summary</span> shows the number of points and frames, the total exposure and the estimated duration — or what is wrong with the plan (e.g. an exposure outside the camera’s range).</p>
+
+  <h2 id="ct-settings">Settings</h2>
+  <table class="wrap">
+    <tr><th>Field</th><th>Meaning</th></tr>
+    <tr><td>Label</td><td>Start of the run folder name, e.g. camera model and serial.</td></tr>
+    <tr><td>Output folder</td><td>Every run creates its own sub-folder here.</td></tr>
+    <tr><td>Notes</td><td>Free text saved with the plan (setup, cooling, light conditions…).</td></tr>
+    <tr><td>Frames</td><td>Frames saved at every point.</td></tr>
+    <tr><td>Discard after change</td><td>Frames captured and thrown away after any parameter change (lets the sensor settle).</td></tr>
+    <tr><td>Delay between frames [s]</td><td>Pause between frames.</td></tr>
+    <tr><td>Exposure if not looped [ms]</td><td>Exposure used when no exposure loop exists.</td></tr>
+    <tr><td>Tolerance [°C], Stable for [min]</td><td>After a temperature change, the run waits until the sensor stays within the tolerance for this long.</td></tr>
+    <tr><td>Give up after [min]</td><td>If the temperature does not settle in time, a warning is logged and the run continues.</td></tr>
+  </table>
+
+  <h2 id="ct-running">Running</h2>
+  <ul>
+    <li>Press <span class="ui">Start</span>. The right side shows progress, the current point and phase (“Waiting for sensor temperature…”, “Exposing frame 3 of 10”, an exposure countdown), statistics of the last frame and the log.</li>
+    <li><span class="ui">Stop</span> ends the run after aborting the current exposure; all saved frames are kept.</li>
+    <li><span class="ui">Close</span> only hides the window — a running test continues; reopen it with <kbd>Ctrl+T</kbd>.</li>
+    <li>The PC is kept awake during a run. A failed frame is retried up to 3 times. The run stops cleanly if the disk is almost full.</li>
+    <li><span class="ui">Resume run…</span> continues an interrupted run in its existing folder; frames already saved are skipped.</li>
+    <li><span class="ui">Save plan… / Load plan…</span> store a plan as JSON to repeat the same test on another camera. The last plan is restored when the dialog opens.</li>
+  </ul>
+
+  <h2 id="ct-output">Run folder</h2>
+<pre><code>&lt;Output folder&gt;/&lt;Label&gt;_&lt;yyyyMMdd_HHmmss&gt;/
+  plan.json        the plan as run (load it to repeat the test)
+  run_info.json    camera model, serial, sensor, ROI, start time
+  manifest.csv     one row per saved frame
+  log.txt          human-readable log with warnings and errors
+  frames/*.tif     raw 16-bit frames</code></pre>
+  <p><code>manifest.csv</code> columns: <code>seq, point, frame, file, exposure_ms, temperature_set_c, gain, read_mode, repeat, start_time, end_time, sensor_temp_start_c, sensor_temp_end_c, width, height, mean, std, min, max</code>.</p>
+  <div class="callout"><b>Raw data</b>Frames are saved exactly as read from the sensor: no ROI crop, binning, background subtraction or filtering — ready for photon-transfer and dark-current analysis.</div>
+</section>
+
+<section class="page" id="spectroscopy" data-group="Measurements" data-title="Spectroscopy mode">
+  <div class="crumb">Measurements</div>
+  <h1>Spectroscopy mode</h1>
+  <p class="lead">Counts single-photon events in many short exposures and accumulates their energies (in ADU) into a histogram.</p>
+  <div class="side">
+    <figure><img src="img/panel_spectroscopy.png" alt="Spectroscopy tab"><figcaption>Spectroscopy tab</figcaption></figure>
+    <div>
+      <p>Tick <span class="ui">Enable spectroscopy mode</span>: the preview is replaced by the accumulated spectrum. Each field applies with <kbd>Enter</kbd>:</p>
+      <table class="wrap">
+        <tr><th>Field</th><th>Meaning</th></tr>
+        <tr><td>Small exposure [ms]</td><td>Exposure of one short frame (linked to the camera exposure).</td></tr>
+        <tr><td>Cycle count</td><td>Number of short frames to accumulate (default 200).</td></tr>
+        <tr><td>Event threshold [ADU]</td><td>Pixels at or below this value are ignored (default 500).</td></tr>
+        <tr><td>Charge-summarizing radius [px]</td><td>Neighbourhood that combines pixels of one split event (default 1).</td></tr>
+        <tr><td>Output format</td><td><code>csv</code> or <code>txt</code>.</td></tr>
+      </table>
+    </div>
+  </div>
+  <h2 id="spec-events">How events are counted</h2>
+  <p>A pixel is an event if it is above the threshold and the local maximum within the radius; its energy is that pixel plus the strongest neighbour above the threshold. Each frame’s events are added to the histogram. The status line shows frames, events and elapsed time; ↺ resets the spectrum.</p>
+  <h2 id="spec-output">Saving the spectrum</h2>
+  <ul>
+    <li>A <span class="ui">Single shot</span> captures <span class="ui">Cycle count</span> frames and writes <code>spectroscopy_histogram_….csv|txt</code>.</li>
+    <li>In live view each completed cycle is saved as <code>spectroscopy_live_histogram_…</code> when <span class="ui">Save images captured during live view</span> is ticked.</li>
+    <li>The export button saves the accumulated spectrum (non-zero bins) at any time.</li>
+  </ul>
+  <p>Spectrum view: wheel zooms, drag pans, right-click toggles log scale, double-click resets the view.</p>
+</section>
+
+<section class="page" id="reports" data-group="Measurements" data-title="Reports">
+  <div class="crumb">Measurements</div>
+  <h1>Reports</h1>
+  <p class="lead"><span class="ui">Report…</span> creates a PDF test report for an optic from a focus series, flat-field images and optional X-ray test images.</p>
+  <h2 id="rep-req">Requirements</h2>
+  <ul>
+    <li><strong>Python 3.12+</strong> (the <code>py</code> launcher). On first use MMCam creates a virtual environment and installs <code>numpy</code> and <code>matplotlib</code>.</li>
+    <li><strong>A LaTeX distribution</strong> (MiKTeX or TeX Live) on the PATH to compile the PDF.</li>
+    <li>A pixel size greater than 0 in the work station.</li>
+  </ul>
+  <h2 id="rep-inputs">Inputs</h2>
+  <table class="wrap">
+    <tr><th>Tab</th><th>Contents</th></tr>
+    <tr><td>Report Variables</td><td>Report name, optics scheme, author, customer, serial and product numbers, optics type, start position and step of the scan, focus and circle exposures.</td></tr>
+    <tr><td>Flat Field Correction</td><td>Original black, original white and circle black images (TIFF).</td></tr>
+    <tr><td>Input Images</td><td>Exactly 13 focus images and 13 circle images (TIFF); up to 5 optional X-ray test images (PNG) with captions.</td></tr>
+  </table>
+  <p>After <span class="ui">OK</span> choose where to save the PDF. A <code>ReportGeneration_…</code> folder next to it receives the plots and the LaTeX source; Explorer opens the folder when finished.</p>
+</section>
+
+<!-- =================================================================== REFERENCE -->
+
+<section class="page" id="shortcuts" data-group="Reference" data-title="Keyboard shortcuts">
+  <div class="crumb">Reference</div>
+  <h1>Keyboard shortcuts</h1>
+  <h2 id="sc-capture">Files and capture</h2>
+  <table>
+    <tr><th>Action</th><th>Shortcut</th></tr>
+    <tr><td>Open a TIFF image</td><td><kbd>Ctrl+O</kbd></td></tr>
+    <tr><td>Save the current image</td><td><kbd>Ctrl+S</kbd></td></tr>
+    <tr><td>Single shot</td><td><kbd>S</kbd></td></tr>
+    <tr><td>Start / stop live view</td><td><kbd>L</kbd></td></tr>
+    <tr><td>Start / stop measurement</td><td><kbd>M</kbd></td></tr>
+    <tr><td>Camera test</td><td><kbd>Ctrl+T</kbd></td></tr>
+    <tr><td>Work station settings</td><td><kbd>F2</kbd></td></tr>
+    <tr><td>Quit</td><td><kbd>Ctrl+Q</kbd></td></tr>
+  </table>
+  <h2 id="sc-tools">Tools</h2>
+  <table>
+    <tr><th>Action</th><th>Shortcut</th></tr>
+    <tr><td>Line profile (crosshair)</td><td><kbd>C</kbd></td></tr>
+    <tr><td>FWHM (spot analysis card)</td><td><kbd>F</kbd></td></tr>
+    <tr><td>Focus Center</td><td><kbd>Ctrl+F</kbd></td></tr>
+    <tr><td>Copy spot analysis</td><td><kbd>Ctrl+Shift+C</kbd></td></tr>
+    <tr><td>Annulus</td><td><kbd>A</kbd></td></tr>
+    <tr><td>Grid mesh</td><td><kbd>Ctrl+G</kbd></td></tr>
+    <tr><td>Circle mesh</td><td><kbd>Ctrl+C</kbd></td></tr>
+    <tr><td>Pixel values</td><td><kbd>V</kbd></td></tr>
+    <tr><td>Rotate 90° clockwise / anticlockwise</td><td><kbd>Ctrl+R</kbd> / <kbd>Ctrl+Shift+R</kbd></td></tr>
+  </table>
+  <h2 id="sc-window">Window and help</h2>
+  <table>
+    <tr><th>Action</th><th>Shortcut</th></tr>
+    <tr><td>Help (this guide)</td><td><kbd>F1</kbd></td></tr>
+    <tr><td>Maximise window</td><td><kbd>F11</kbd></td></tr>
+    <tr><td>Search this help</td><td><kbd>/</kbd></td></tr>
+  </table>
+  <h2 id="sc-mouse">Mouse in the preview</h2>
+  <table>
+    <tr><th>Action</th><th>Mouse</th></tr>
+    <tr><td>Zoom</td><td>Wheel</td></tr>
+    <tr><td>Pan</td><td>Drag</td></tr>
+    <tr><td>Move the view</td><td>Click / drag in the minimap</td></tr>
+    <tr><td>Place crosshair or annulus centre</td><td><kbd>Ctrl</kbd> + click</td></tr>
+    <tr><td>Move profile lines / mesh centres</td><td>Drag them</td></tr>
+  </table>
+</section>
+
+<section class="page" id="files" data-group="Reference" data-title="Files &amp; naming">
+  <div class="crumb">Reference</div>
+  <h1>Files &amp; naming</h1>
+  <table class="wrap">
+    <tr><th>Created by</th><th>File</th><th>Notes</th></tr>
+    <tr><td>Single shot</td><td><code>ss_14H_01M_23S_100000us.tif</code></td><td>Postprocessed, oriented 16-bit TIFF.</td></tr>
+    <tr><td>Live view (saving on)</td><td><code>lv_10H_05M_00S_100000us_0001_2048x2048.tif</code></td><td>Start time, exposure, frame number, size.</td></tr>
+    <tr><td>Measurement</td><td><code>img_01_…us_1A_11_280.tif</code>, <code>metadata_….json</code>, <code>measurement_result_….bmp/.txt</code></td><td>See <a href="#focus-scan">Focus scan</a>.</td></tr>
+    <tr><td>Camera test</td><td><code>&lt;Label&gt;_&lt;date_time&gt;/</code> run folder</td><td>See <a href="#ct-output">Camera test</a>.</td></tr>
+    <tr><td>Spectroscopy</td><td><code>spectroscopy_histogram_….csv|txt</code></td><td>See <a href="#spectroscopy">Spectroscopy</a>.</td></tr>
+    <tr><td>Report</td><td>PDF + <code>ReportGeneration_…/</code></td><td>See <a href="#reports">Reports</a>.</td></tr>
+  </table>
+  <h2 id="settings-files">Settings and logs</h2>
+  <ul>
+    <li><code>MMCam.ini</code> (application folder) — remembered settings: exposure, temperature, colormap, tool options, orientation and a few advanced options such as <code>binning_sum_mode</code> and <code>median_blur_ksize</code>.</li>
+    <li><code>src\*.json</code> — work station presets.</li>
+    <li><code>MMCam.log</code> — technical log; attach it to bug reports.</li>
+  </ul>
+</section>
+
+<section class="page" id="troubleshooting" data-group="Reference" data-title="Troubleshooting">
+  <div class="crumb">Reference</div>
+  <h1>Troubleshooting</h1>
+  <h2 id="ts-camera">The camera or a stage does not connect</h2>
+  <ul>
+    <li>Check power and cables (USB / Ethernet), and that no other program uses the device.</li>
+    <li>Open <kbd>F2</kbd> and verify the camera and the motor serial numbers in the preset.</li>
+    <li>To force a reconnect, select another preset and then the original one again, or restart MMCam.</li>
+    <li>Check <code>MMCam.log</code> for the error reported by the driver.</li>
+  </ul>
+  <h2 id="ts-dark">The image is black or uniform</h2>
+  <ul>
+    <li>Press <span class="ui">RESET</span> in the histogram (or double-click it) to restore automatic levels.</li>
+    <li>Check exposure, shutter and source; look at <span class="ui">Max</span> in the image statistics.</li>
+    <li>Check that background subtraction uses the right dark image.</li>
+  </ul>
+  <h2 id="ts-spot">The spot analysis shows nothing or odd values</h2>
+  <ul>
+    <li>“No spot above the background”: the signal is too weak, or the spot is outside the image / ROI.</li>
+    <li>Widths too large at focus: look for the saturation warning and reduce exposure.</li>
+    <li>Strong stray light or a second spot pulls the centroid: limit the image with the ROI.</li>
+  </ul>
+  <h2 id="ts-scan">A measurement does not start</h2>
+  <ul>
+    <li>Select a stage, set an output directory, and make sure Finish lies in the direction of Step (Step ≥ 0.001 mm).</li>
+    <li>Wait until all stages have stopped moving.</li>
+  </ul>
+  <h2 id="ts-test">A camera test stopped</h2>
+  <ul>
+    <li>Read <code>log.txt</code> in the run folder, fix the cause (disk space, camera connection) and use <span class="ui">Resume run…</span>; saved frames are kept.</li>
+  </ul>
+</section>
+
+<section class="page" id="about" data-group="Reference" data-title="About MMCam">
+  <div class="crumb">Reference</div>
+  <h1>About MMCam</h1>
+  <p>MMCam (Motor Motion Camera) — version <strong data-version>{#Major}.{#Minor}.{#Build}</strong>.</p>
+  <p>Supported cameras: Moravian Instruments, Ximea, Tucsen and Advacam. Supported stages: Standa and Xeryon.</p>
+  <p>The exact version of the installed program is shown in <span class="ui">Help → Application Version</span>.</p>
+  <footer class="site">© <span data-year>{#Year}</span> MMCam. All rights reserved.</footer>
+</section>
+
+</main>
+<aside class="toc" id="toc" aria-label="On this page"></aside>
+</div>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-label="Image"><div><img alt=""><p></p></div></div>
+
+</body>
+</html>

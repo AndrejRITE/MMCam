@@ -10,8 +10,9 @@ $path_to_repository = "D:\Projects\RIGAKU\${repository_name}"
 
 $solutionPath = "${path_to_repository}\${repository_name}.sln"
 $temp_folder = "${path_to_repository}\.temp"
-$about_folder = "${path_to_repository}\${repository_name}\src\About"
+$help_source = "${path_to_repository}\${repository_name}\src\Help"
 $release_folder = "${path_to_repository}\bin\x64\Release"
+$help_release_folder = "${release_folder}\Help"
 $other_files_folder = "${path_to_repository}\${repository_name}"
 $redist_source_folder = "${path_to_repository}\redist"
 $redist_release_folder = "${release_folder}\redist"
@@ -223,7 +224,7 @@ try {
     }
 
     foreach ($requiredDirectory in @(
-        $about_folder,
+        $help_source,
         $source_files_folder,
         $report_generator_source,
         "${advacam_folder}\hwlibs"
@@ -306,23 +307,28 @@ try {
     # Prepare installer script.
     Copy-RequiredFile -Source $inno_setup_script -Destination $inno_setup_script_temp
 
-    # Create About.zip from a clean output file.
-    Copy-Item -Path (Join-Path $about_folder '*') -Destination $temp_folder -Recurse -Force
-    $about_app_file = Join-Path $temp_folder 'about_app.html'
-    Assert-FileExists $about_app_file
-
-    $aboutContent = Get-Content -LiteralPath $about_app_file -Raw
-    $aboutContent = $aboutContent.Replace('{#Major}', $major_version)
-    $aboutContent = $aboutContent.Replace('{#Minor}', $minor_version)
-    $aboutContent = $aboutContent.Replace('{#Year}', $current_year)
-    Set-Content -LiteralPath $about_app_file -Value $aboutContent -Encoding UTF8
-
-    $about_zip = Join-Path $release_folder 'About.zip'
-    if (Test-Path -LiteralPath $about_zip) {
-        Remove-Item -LiteralPath $about_zip -Force
+    # User guide: a static web site in Help\ next to the executable, opened in the browser (F1).
+    if (Test-Path -LiteralPath $help_release_folder) {
+        Remove-Item -LiteralPath $help_release_folder -Recurse -Force
     }
-    Invoke-NativeCommand -Executable $sevenZipPath -Arguments @('a', '-tzip', $about_zip, (Join-Path $temp_folder '*')) -Description 'Create About.zip'
-    Assert-FileExists $about_zip
+    Assert-DirectoryExists $help_source
+    Copy-Item -LiteralPath $help_source -Destination $help_release_folder -Recurse -Force
+    $help_index = Join-Path $help_release_folder 'index.html'
+    Assert-FileExists $help_index
+
+    $helpContent = Get-Content -LiteralPath $help_index -Raw -Encoding UTF8
+    $helpContent = $helpContent.Replace('{#Major}', $major_version)
+    $helpContent = $helpContent.Replace('{#Minor}', $minor_version)
+    $helpContent = $helpContent.Replace('{#Build}', $commit_number)
+    $helpContent = $helpContent.Replace('{#Year}', $current_year)
+    [System.IO.File]::WriteAllText($help_index, $helpContent, (New-Object System.Text.UTF8Encoding $false))
+    Write-Log "Help copied to $help_release_folder"
+
+    # The previous wxWidgets help archive is no longer shipped.
+    $old_about_zip = Join-Path $release_folder 'About.zip'
+    if (Test-Path -LiteralPath $old_about_zip) {
+        Remove-Item -LiteralPath $old_about_zip -Force
+    }
 
     # Remove previous installers and release archives only after a successful build.
     Get-ChildItem -LiteralPath $release_folder -Filter '*.exe' -File |
@@ -404,7 +410,7 @@ try {
     $files_to_archive = @(
         $src_folder,
         $redist_release_folder,
-        $about_zip,
+        $help_release_folder,
         (Join-Path $release_folder 'keyfile.sqlite'),
         $applicationExe,
         (Join-Path $release_folder "${repository_name}.ini"),

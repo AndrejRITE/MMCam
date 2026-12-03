@@ -181,6 +181,7 @@
     <ClInclude Include="MoravianInstrumentsControl.h" />
     <ClInclude Include="PostprocessingAlgorithms.h" />
     <ClInclude Include="SpotAnalysis.h" />
+    <ClInclude Include="HelpLauncher.h" />
     <ClInclude Include="IMotor.h" />
     <ClInclude Include="IMotorArray.h" />
     <ClInclude Include="Profiler.h" />

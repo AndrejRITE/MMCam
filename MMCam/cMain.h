@@ -14,8 +14,6 @@
 #include "wx/appprogress.h"
 #include "wx/propgrid/propgrid.h"
 #include "wx/propgrid/advprops.h"
-#include "wx/fs_zip.h"
-#include "wx/html/helpctrl.h"
 #include "wx/progdlg.h"
 #include "wx/gauge.h"
 #include "wx/listctrl.h"
@@ -45,6 +43,7 @@
 #include "cHistogramPanel.h"
 #include "cSpectroscopyHistogramPanel.h"
 #include "cCamPreview.h"
+#include "HelpLauncher.h"
 #include "cSettings.h"
 #include "cGenerateReportDialog.h"
 #include "cCameraTelemetryPanel.h"
@@ -2261,7 +2260,6 @@ private:
 	std::unique_ptr<cSettings> m_Settings{};
 
 	/* Help */
-	std::unique_ptr<wxHtmlHelpController> m_HelpController{};
 	/* Menu Bar */
 	std::unique_ptr<MainFrameVariables::MenuBar> m_MenuBar{};
 	/* Tool Bar */
