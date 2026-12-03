@@ -4,6 +4,7 @@
 
 #include <string>
 #include <memory>
+#include <vector>
 
 namespace CameraControlVariables
 {
@@ -67,6 +68,24 @@ public:
     virtual auto GetHardwareROI() -> CameraControlVariables::HardwareROI = 0;
 
     virtual bool HasTelemetry() const { return true; }
+
+    // --- Camera test support ---------------------------------------------------------
+    // Defaults describe a camera without the feature, so other drivers keep working.
+
+    // Human-readable model name (e.g. "C3-61000 Pro"); empty when unknown.
+    virtual auto GetCameraDescription() -> std::string { return std::string(); }
+
+    // -1 = gain is not adjustable. Otherwise valid gains are 0..GetMaxGain().
+    virtual auto GetMaxGain() -> int { return -1; }
+    virtual auto SetGain(const int /*gain*/) -> bool { return false; }
+
+    // Empty = read modes are not supported. Index into the list is the mode number.
+    virtual auto GetReadModes() -> std::vector<std::string> { return {}; }
+    virtual auto SetReadMode(const int /*mode*/) -> bool { return false; }
+
+    // Abort the exposure GetImage() is waiting for, from another thread. GetImage() then
+    // returns nullptr. Drivers that cannot abort keep the default (the frame completes).
+    virtual auto AbortExposure() -> void {}
 
 protected:
     std::string m_CameraSerialNumber{};

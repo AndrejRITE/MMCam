@@ -1,5 +1,8 @@
 #include "MoravianInstrumentsControl.h"
 
+#include <cctype>
+
+
 auto MoravianInstrumentsControl::Initialize() -> bool 
 {
 	int cameraSN{};
@@ -84,51 +87,68 @@ auto MoravianInstrumentsControl::StopAcquisition() -> bool
 
 auto MoravianInstrumentsControl::GetImage() -> unsigned short* 
 {
-	std::lock_guard<std::recursive_mutex> lock(m_ApiMutex);
+	/*
+		The API mutex is held only around individual driver calls, never for the whole
+		exposure. Holding it for the exposure (as before) blocked StopAcquisition(),
+		AbortExposure() and temperature reads for the full exposure time, which for the
+		camera test can be several minutes.
+	*/
+	MoravianInstrumentsVariables::CapturingParameters captParam{};
+	gxetha::INT16* dataPtr{};
 
-	if (!m_CameraHandler || !m_IsCameraOpen)
-		return nullptr;
-
-	if (!m_ActualCameraParameters || !m_CapturingParameters)
-		return nullptr;
-
-	if (m_CapturingParameters->cameraImgWidth <= 0 || m_CapturingParameters->cameraImgHeight <= 0)
-		ResetHardwareROIToFullFrame();
-
-	const size_t need =
-		static_cast<size_t>(m_CapturingParameters->cameraImgWidth) *
-		static_cast<size_t>(m_CapturingParameters->cameraImgHeight);
-
-	if (need == 0)
-		return nullptr;
-
-	if (!m_ImageData || m_ImageElemCount != need)
 	{
-		m_ImageData = std::make_unique<gxetha::INT16[]>(need);
-		m_ImageElemCount = need;
-	}
+		std::lock_guard<std::recursive_mutex> lock(m_ApiMutex);
 
-	m_ExposureInProgress.store(true, std::memory_order_release);
+		if (!m_CameraHandler || !m_IsCameraOpen)
+			return nullptr;
 
-	const auto startResult = gxetha::StartExposure
-	(
-		m_CameraHandler,
-		m_CapturingParameters->exposure_sec,
-		m_CapturingParameters->use_shutter,
-		m_CapturingParameters->start_x,
-		m_CapturingParameters->start_y,
-		m_CapturingParameters->cameraImgWidth,
-		m_CapturingParameters->cameraImgHeight
-	);
+		if (!m_ActualCameraParameters || !m_CapturingParameters)
+			return nullptr;
 
-	if (!static_cast<bool>(startResult))
-	{
-		m_ExposureInProgress.store(false, std::memory_order_release);
+		if (m_CapturingParameters->cameraImgWidth <= 0 || m_CapturingParameters->cameraImgHeight <= 0)
+			ResetHardwareROIToFullFrame();
 
-		gxetha::CHAR err_string[100]{};
-		gxetha::GetLastErrorString(m_CameraHandler, 100, err_string);
+		// Snapshot: the ROI/exposure may be changed from the UI while we wait, and the
+		// read must use the geometry the exposure was started with.
+		captParam = *m_CapturingParameters;
 
-		return nullptr;
+		const size_t need =
+			static_cast<size_t>(captParam.cameraImgWidth) *
+			static_cast<size_t>(captParam.cameraImgHeight);
+
+		if (need == 0)
+			return nullptr;
+
+		if (!m_ImageData || m_ImageElemCount != need)
+		{
+			m_ImageData = std::make_unique<gxetha::INT16[]>(need);
+			m_ImageElemCount = need;
+		}
+		dataPtr = m_ImageData.get();
+
+		m_AbortRequested.store(false, std::memory_order_release);
+		m_ExposureInProgress.store(true, std::memory_order_release);
+
+		const auto startResult = gxetha::StartExposure
+		(
+			m_CameraHandler,
+			captParam.exposure_sec,
+			captParam.use_shutter,
+			captParam.start_x,
+			captParam.start_y,
+			captParam.cameraImgWidth,
+			captParam.cameraImgHeight
+		);
+
+		if (!static_cast<bool>(startResult))
+		{
+			m_ExposureInProgress.store(false, std::memory_order_release);
+
+			gxetha::CHAR err_string[100]{};
+			gxetha::GetLastErrorString(m_CameraHandler, 100, err_string);
+
+			return nullptr;
+		}
 	}
 
 	bool continueWaiting = true;
@@ -136,9 +156,9 @@ auto MoravianInstrumentsControl::GetImage() -> unsigned short*
 	const bool readOk = WaitAndCallReadImage
 	(
 		m_CameraHandler,
-		m_CapturingParameters.get(),
-		m_ImageData.get(),
-		5,
+		captParam,
+		dataPtr,
+		30,
 		&continueWaiting,
 		false
 	);
@@ -148,7 +168,7 @@ auto MoravianInstrumentsControl::GetImage() -> unsigned short*
 	if (!readOk)
 		return nullptr;
 
-	return reinterpret_cast<unsigned short*>(m_ImageData.get());
+	return reinterpret_cast<unsigned short*>(dataPtr);
 }
 
 auto MoravianInstrumentsControl::SetExposureTime(int exposure_us) -> void 
@@ -341,39 +361,51 @@ auto MoravianInstrumentsControl::GetCameraParameters
 auto MoravianInstrumentsControl::WaitAndCallReadImage
 (
 	gxetha::CCamera* camPtr, 
-	const MoravianInstrumentsVariables::CapturingParameters* captParam, 
+	const MoravianInstrumentsVariables::CapturingParameters& captParam, 
 	gxetha::INT16* dataPtr, 
 	const unsigned long waitingTime, 
 	bool* const continueWaiting, 
 	const bool continuousReading
 ) -> bool
 {
-	if (!m_IsCameraOpen || !camPtr || !captParam || !dataPtr || !continueWaiting)
+	if (!m_IsCameraOpen || !camPtr || !dataPtr || !continueWaiting)
 		return false;
 
 	gxetha::BOOLEAN image_ready{};
 
-	auto startCheckingTime = std::chrono::high_resolution_clock::now();
+	auto startCheckingTime = std::chrono::steady_clock::now();
 
 	const double waitingTimePlusExposureTime =
-		(static_cast<double>(waitingTime) + captParam->exposure_sec) * 1000.0;
+		(static_cast<double>(waitingTime) + captParam.exposure_sec) * 1000.0;
 
 	while (!static_cast<bool>(image_ready))
 	{
-		const auto readyResult = gxetha::ImageReady(camPtr, &image_ready);
-
-		if (!static_cast<bool>(readyResult))
+		// Aborted from another thread (AbortExposure/StopAcquisition)
+		if (m_AbortRequested.load(std::memory_order_acquire) ||
+			!m_ExposureInProgress.load(std::memory_order_acquire))
+		{
+			StopAcquisition();
 			return false;
+		}
 
-		const auto currentTime = std::chrono::high_resolution_clock::now();
+		{
+			std::lock_guard<std::recursive_mutex> lock(m_ApiMutex);
+			const auto readyResult = gxetha::ImageReady(camPtr, &image_ready);
+
+			if (!static_cast<bool>(readyResult))
+				return false;
+		}
+
+		if (static_cast<bool>(image_ready))
+			break;
 
 		const double deltaTime = static_cast<double>
 			(
 				std::chrono::duration_cast<std::chrono::milliseconds>
 				(
-					currentTime - startCheckingTime
+					std::chrono::steady_clock::now() - startCheckingTime
 				).count()
-				);
+			);
 
 		if (!*continueWaiting || deltaTime > waitingTimePlusExposureTime)
 		{
@@ -384,26 +416,21 @@ auto MoravianInstrumentsControl::WaitAndCallReadImage
 		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	}
 
+	std::lock_guard<std::recursive_mutex> lock(m_ApiMutex);
+
+	if (m_AbortRequested.load(std::memory_order_acquire))
+		return false;
+
 	gxetha::BOOLEAN result{};
+	const auto bytes = static_cast<gxetha::CARDINAL>
+		(
+			static_cast<size_t>(captParam.cameraImgWidth) * captParam.cameraImgHeight * sizeof(gxetha::INT16)
+		);
 
 	if (continuousReading)
-	{
-		result = gxetha::ReadImageExposure
-		(
-			camPtr,
-			captParam->cameraImgWidth * captParam->cameraImgHeight * sizeof(gxetha::INT16),
-			dataPtr
-		);
-	}
+		result = gxetha::ReadImageExposure(camPtr, bytes, dataPtr);
 	else
-	{
-		result = gxetha::ReadImage
-		(
-			camPtr,
-			captParam->cameraImgWidth * captParam->cameraImgHeight * sizeof(gxetha::INT16),
-			dataPtr
-		);
-	}
+		result = gxetha::ReadImage(camPtr, bytes, dataPtr);
 
 	if (!static_cast<bool>(result))
 	{
@@ -413,4 +440,79 @@ auto MoravianInstrumentsControl::WaitAndCallReadImage
 	}
 
 	return true;
+}
+
+auto MoravianInstrumentsControl::GetCameraDescription() -> std::string
+{
+	std::lock_guard<std::recursive_mutex> lock(m_ApiMutex);
+
+	if (!m_CameraHandler || !m_IsCameraOpen) return std::string();
+
+	gxetha::CHAR buffer[128]{};
+	if (!gxetha::GetStringParameter(m_CameraHandler, gspCameraDescription, sizeof(buffer) - 1, buffer))
+		return std::string();
+
+	std::string description(buffer);
+	while (!description.empty() && std::isspace(static_cast<unsigned char>(description.back())))
+		description.pop_back();
+	return description;
+}
+
+auto MoravianInstrumentsControl::GetMaxGain() -> int
+{
+	std::lock_guard<std::recursive_mutex> lock(m_ApiMutex);
+
+	if (!m_CameraHandler || !m_IsCameraOpen) return -1;
+
+	gxetha::BOOLEAN hasGain{};
+	if (!gxetha::GetBooleanParameter(m_CameraHandler, gbpGain, &hasGain) || !hasGain)
+		return -1;
+
+	gxetha::CARDINAL maxGain{};
+	if (!gxetha::GetIntegerParameter(m_CameraHandler, gipMaxGain, &maxGain))
+		return -1;
+
+	return static_cast<int>(maxGain);
+}
+
+auto MoravianInstrumentsControl::SetGain(const int gain) -> bool
+{
+	std::lock_guard<std::recursive_mutex> lock(m_ApiMutex);
+
+	if (!m_CameraHandler || !m_IsCameraOpen || gain < 0) return false;
+
+	return static_cast<bool>(gxetha::SetGain(m_CameraHandler, static_cast<gxetha::CARDINAL>(gain)));
+}
+
+auto MoravianInstrumentsControl::GetReadModes() -> std::vector<std::string>
+{
+	std::lock_guard<std::recursive_mutex> lock(m_ApiMutex);
+
+	std::vector<std::string> modes;
+	if (!m_CameraHandler || !m_IsCameraOpen) return modes;
+
+	// EnumerateReadModes returns FALSE past the last mode; cap the loop defensively.
+	for (gxetha::CARDINAL i = 0; i < 64; ++i)
+	{
+		gxetha::CHAR buffer[128]{};
+		if (!gxetha::EnumerateReadModes(m_CameraHandler, i, sizeof(buffer) - 1, buffer))
+			break;
+		modes.emplace_back(buffer);
+	}
+	return modes;
+}
+
+auto MoravianInstrumentsControl::SetReadMode(const int mode) -> bool
+{
+	std::lock_guard<std::recursive_mutex> lock(m_ApiMutex);
+
+	if (!m_CameraHandler || !m_IsCameraOpen || mode < 0) return false;
+
+	return static_cast<bool>(gxetha::SetReadMode(m_CameraHandler, static_cast<gxetha::CARDINAL>(mode)));
+}
+
+auto MoravianInstrumentsControl::AbortExposure() -> void
+{
+	m_AbortRequested.store(true, std::memory_order_release);
+	StopAcquisition();
 }

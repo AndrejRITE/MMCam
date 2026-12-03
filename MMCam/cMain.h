@@ -48,6 +48,7 @@
 #include "cSettings.h"
 #include "cGenerateReportDialog.h"
 #include "cCameraTelemetryPanel.h"
+#include "cCameraTestDialog.h"
 
 #include "AdvacamControl.h"
 #include "MoravianInstrumentsControl.h"
@@ -100,6 +101,7 @@ namespace MainFrameVariables
 		MENUBAR_TOOLS_ENABLE_FWHM_DISPLAYING,
 		MENUBAR_TOOLS_ENABLE_FOCUS_CENTER_DISPLAYING,
 		MENUBAR_TOOLS_COPY_SPOT_ANALYSIS,
+		MENUBAR_TOOLS_CAMERA_TEST,
 		MENUBAR_TOOLS_ENABLE_ANNULUS_DISPLAYING,
 		MENUBAR_TOOLS_ENABLE_GRID_MESH_DISPLAYING,
 		MENUBAR_TOOLS_ENABLE_CIRCLE_MESH_DISPLAYING,
@@ -2392,6 +2394,11 @@ private:
 	MainFrameVariables::BinningModes m_BgModeSS{};
 
 	std::unique_ptr<TemperatureThread> m_TemperatureThread{};
+
+	// Unattended camera test (Tools > Camera Test). Owned by wx (child of this frame).
+	cCameraTestDialog* m_CameraTestDialog{};
+	bool m_MeasurementBtnEnabledBeforeCameraTest{};
+	auto OpenCameraTestDialog() -> void;
 
 	// --- Cooling state ---
 	bool   m_IsCoolingDown{ false };

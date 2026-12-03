@@ -115,13 +115,20 @@ public:
 
     auto GetHardwareROI() -> CameraControlVariables::HardwareROI override;
 
+	auto GetCameraDescription() -> std::string override;
+	auto GetMaxGain() -> int override;
+	auto SetGain(const int gain) -> bool override;
+	auto GetReadModes() -> std::vector<std::string> override;
+	auto SetReadMode(const int mode) -> bool override;
+	auto AbortExposure() -> void override;
+
 private:
 	auto GetCameraParameters(MoravianInstrumentsVariables::ActualCameraParameters* cameraParameters) -> void;
 
 	auto WaitAndCallReadImage
 	(
 		gxetha::CCamera* camPtr,
-		const MoravianInstrumentsVariables::CapturingParameters* captParam,
+		const MoravianInstrumentsVariables::CapturingParameters& captParam,
 		gxetha::INT16* dataPtr,
 		const unsigned long waitingTime,
 		bool* const continueWaiting = nullptr,
@@ -131,6 +138,8 @@ private:
 private:
 	mutable std::recursive_mutex m_ApiMutex{};
 	std::atomic_bool m_ExposureInProgress{ false };
+	// Set by AbortExposure() from another thread; checked by the wait loop in GetImage().
+	std::atomic_bool m_AbortRequested{ false };
 
 protected:
 	bool m_IsCameraOpen{ false };

@@ -72,6 +72,12 @@
     <ClInclude Include="XimeaControl.h">
       <Filter>Header Files\Camera</Filter>
     </ClInclude>
+    <ClInclude Include="CameraTest.h">
+      <Filter>Header Files\Camera</Filter>
+    </ClInclude>
+    <ClInclude Include="cCameraTestDialog.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="StandaMotor.h">
       <Filter>Header Files\Motors</Filter>
     </ClInclude>
@@ -175,6 +181,12 @@
     </ClCompile>
     <ClCompile Include="XimeaControl.cpp">
       <Filter>Source Files\Camera</Filter>
+    </ClCompile>
+    <ClCompile Include="CameraTest.cpp">
+      <Filter>Source Files\Camera</Filter>
+    </ClCompile>
+    <ClCompile Include="cCameraTestDialog.cpp">
+      <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="StandaMotor.cpp">
       <Filter>Source Files\Motors</Filter>

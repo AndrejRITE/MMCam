@@ -731,6 +731,13 @@ void cMain::CreateMenuBarOnFrame()
 
 		m_MenuBar->menu_tools->AppendSeparator();
 
+		// Unattended camera characterisation (exposure / temperature / gain loops)
+		m_MenuBar->menu_tools->Append(MainFrameVariables::ID::MENUBAR_TOOLS_CAMERA_TEST, wxT("Camera Test...\tCtrl+T"),
+			wxT("Run an unattended series of exposures (exposure, temperature, gain loops) and save the raw frames."));
+		Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenCameraTestDialog(); }, MainFrameVariables::ID::MENUBAR_TOOLS_CAMERA_TEST);
+
+		m_MenuBar->menu_tools->AppendSeparator();
+
 		// Append Value Displaying Check
 		m_MenuBar->menu_tools->AppendCheckItem(MainFrameVariables::ID::MENUBAR_TOOLS_VALUE_DISPLAYING, wxT("Value Displaying\tV"));
 
@@ -5776,6 +5783,110 @@ void cMain::OnSetOutDirectoryBtn(wxCommandEvent& evt)
 	m_MenuBar->menu_edit->Enable(MainFrameVariables::ID::RIGHT_MT_START_STOP_MEASUREMENT, true);
 }
 
+auto cMain::OpenCameraTestDialog() -> void
+{
+	if (!m_CameraTestDialog)
+	{
+		CameraTestHooks hooks{};
+
+		hooks.getCamera = [this]() { return m_CameraControl; };
+
+		hooks.beginRun = [this](wxString& reason) -> bool
+			{
+				if (!m_CameraControl || !m_CameraControl->IsConnected())
+				{
+					reason = "The camera is not connected.";
+					return false;
+				}
+				if (m_StartStopMeasurementTglBtn->GetValue())
+				{
+					reason = "A measurement is running. Stop it before starting a camera test.";
+					return false;
+				}
+				if (m_SingleShotInFlight.load() > 0)
+				{
+					reason = "A single shot is still running. Please wait until it has finished.";
+					return false;
+				}
+
+				// Stop Live View exactly like a measurement does
+				if (m_CameraTabControls->startStopLiveCapturingTglBtn->GetValue())
+				{
+					m_CameraTabControls->startStopLiveCapturingTglBtn->SetValue(false);
+					wxCommandEvent stopLive(wxEVT_TOGGLEBUTTON, MainFrameVariables::ID::RIGHT_CAM_START_STOP_LIVE_CAPTURING_TGL_BTN);
+					ProcessEvent(stopLive);
+				}
+
+				// The test thread reads the temperature itself; keep only one thread on the camera.
+				if (m_TemperatureThread)
+					m_TemperatureThread->Pause();
+
+				DisableControlsBeforeCapturing();
+
+				m_MeasurementBtnEnabledBeforeCameraTest = m_StartStopMeasurementTglBtn->IsEnabled();
+				m_StartStopMeasurementTglBtn->Disable();
+				m_MenuBar->menu_edit->Enable(MainFrameVariables::ID::RIGHT_MT_START_STOP_MEASUREMENT, false);
+				return true;
+			};
+
+		hooks.endRun = [this](bool temperatureWasChanged)
+			{
+				// Give the camera its normal setpoint back after a temperature loop
+				if (temperatureWasChanged && m_CameraControl && m_CameraControl->IsConnected())
+				{
+					double requested{};
+					if (m_CameraTabControls->camSensorTemperature->GetValue().ToDouble(&requested))
+						m_CameraControl->SetSensorTemperature(requested);
+				}
+
+				if (m_TemperatureThread)
+					m_TemperatureThread->Resume();
+
+				EnableControlsAfterCapturing();
+
+				m_StartStopMeasurementTglBtn->Enable(m_MeasurementBtnEnabledBeforeCameraTest);
+				m_MenuBar->menu_edit->Enable(MainFrameVariables::ID::RIGHT_MT_START_STOP_MEASUREMENT, m_MeasurementBtnEnabledBeforeCameraTest);
+			};
+
+		hooks.showFrame = [this](const unsigned short* data, int w, int h)
+			{
+				if (!data || w <= 0 || h <= 0 || !m_CameraControl) return;
+
+				int binning{ 1 };
+				m_CameraTabControls->camBinning->GetString(m_CameraTabControls->camBinning->GetCurrentSelection()).ToInt(&binning);
+
+				// Display only: an empty path means nothing is written by the preview.
+				DisplayAndSaveImageFromTheCamera
+				(
+					const_cast<unsigned short*>(data),
+					wxSize(w, h),
+					wxRect(0, 0, w, h),
+					std::max(1, binning),
+					m_CameraControl->GetCameraDataType(),
+					std::string(),
+					false
+				);
+			};
+
+		hooks.setStatus = [this](const wxString& text) { SetStatusText(text); };
+
+		hooks.defaultOutputDir = [this]() -> wxString
+			{
+				const auto dir = m_OutDirTextCtrl->GetValue();
+				return wxDir::Exists(dir) ? dir : wxString();
+			};
+
+		m_CameraTestDialog = new cCameraTestDialog(this, std::move(hooks));
+	}
+	else if (!m_CameraTestDialog->IsRunning())
+	{
+		m_CameraTestDialog->RefreshCamera();
+	}
+
+	m_CameraTestDialog->Show();
+	m_CameraTestDialog->Raise();
+}
+
 auto cMain::EnsureOutputDirectory() -> wxString
 {
 	auto out_dir = m_OutDirTextCtrl->GetValue();
@@ -6520,6 +6631,22 @@ void cMain::OnExit(wxCloseEvent& evt)
 		}
 	}
 #endif // !_DEBUG
+
+	// A running camera test drives the camera from its own thread: stop it first.
+	if (m_CameraTestDialog && m_CameraTestDialog->IsRunning())
+	{
+		if (evt.CanVeto() &&
+			wxMessageBox("A camera test is running.\n\nStop it and exit? Frames saved so far are kept and the run can be resumed later.",
+				"Exit application", wxICON_WARNING | wxYES_NO, this) != wxYES)
+		{
+			evt.Veto();
+			return;
+		}
+
+		wxBusyCursor waitCursor;
+		SetStatusText("Stopping the camera test...");
+		m_CameraTestDialog->StopAndWait();
+	}
 
 	// Background operations hold raw pointers to this frame and to cSettings. Let them
 	// finish (stage moves are stopped) before the window is destroyed; otherwise closing
