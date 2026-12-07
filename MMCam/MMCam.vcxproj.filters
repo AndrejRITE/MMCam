@@ -75,6 +75,9 @@
     <ClInclude Include="CameraDiscovery.h">
       <Filter>Header Files\Camera</Filter>
     </ClInclude>
+    <ClInclude Include="CameraTestAnalysis.h">
+      <Filter>Header Files\Camera</Filter>
+    </ClInclude>
     <ClInclude Include="CameraTest.h">
       <Filter>Header Files\Camera</Filter>
     </ClInclude>
@@ -189,6 +192,9 @@
       <Filter>Source Files\Camera</Filter>
     </ClCompile>
     <ClCompile Include="CameraDiscovery.cpp">
+      <Filter>Source Files\Camera</Filter>
+    </ClCompile>
+    <ClCompile Include="CameraTestAnalysis.cpp">
       <Filter>Source Files\Camera</Filter>
     </ClCompile>
     <ClCompile Include="CameraTest.cpp">

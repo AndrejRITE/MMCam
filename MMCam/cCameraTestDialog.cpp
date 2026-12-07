@@ -4,6 +4,7 @@
 
 #include "cCameraTestDialog.h"
 #include "HelpLauncher.h"
+#include "CameraTestAnalysis.h"
 
 #include <wx/dirdlg.h>
 #include <wx/filedlg.h>
@@ -62,6 +63,8 @@ cCameraTestDialog::~cCameraTestDialog()
 {
 	m_Timer.Stop();
 	StopAndWait();
+	m_AnalysisCancel = true;
+	if (m_AnalysisThread.joinable()) m_AnalysisThread.join();
 }
 
 auto cCameraTestDialog::StopAndWait() -> void
@@ -244,7 +247,35 @@ auto cCameraTestDialog::CreateControls() -> void
 		m_LogCtrl = new wxTextCtrl(sb, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(380, 200)),
 			wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP | wxTE_RICH2);
 		m_LogCtrl->SetFont(wxFont(wxFontInfo(8).Family(wxFONTFAMILY_TELETYPE)));
+		// Explicit, so AppendLog() can choose text colours that contrast with it
+		m_LogCtrl->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW));
 		box->Add(m_LogCtrl, 1, wxEXPAND | wxALL, FromDIP(6));
+
+		// Analysis
+		{
+			m_AutoAnalyse = new wxCheckBox(sb, wxID_ANY, "Analyse and write a report when the run ends");
+			m_AutoAnalyse->SetValue(true);
+			m_AutoAnalyse->SetToolTip("Read noise, dark current, offset, DSNU, row/column noise and hot pixels, "
+				"with pass/fail against the limits file. Writes report.html and analysis/*.csv into the run folder.");
+			box->Add(m_AutoAnalyse, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(6));
+
+			auto* row = new wxBoxSizer(wxHORIZONTAL);
+			m_AnalyseBtn = new wxButton(sb, wxID_ANY, "Analyse run...");
+			m_AnalyseBtn->SetToolTip("Analyse any run folder (finished, stopped or old) and write its report.");
+			m_OpenReportBtn = new wxButton(sb, wxID_ANY, "Open report");
+			m_OpenReportBtn->SetToolTip("Open report.html of the last analysed run in your web browser.");
+			m_LimitsBtn = new wxButton(sb, wxID_ANY, "Limits...");
+			m_LimitsBtn->SetToolTip("Edit the pass/fail limits per camera model (src\\camera_test_limits.json). "
+				"An example file is created the first time.");
+			for (auto* b : { m_AnalyseBtn, m_OpenReportBtn, m_LimitsBtn })
+				row->Add(b, 0, wxRIGHT, FromDIP(4));
+			box->Add(row, 0, wxEXPAND | wxALL, FromDIP(6));
+
+			m_AnalyseBtn->Bind(wxEVT_BUTTON, &cCameraTestDialog::OnAnalyseRun, this);
+			m_OpenReportBtn->Bind(wxEVT_BUTTON, &cCameraTestDialog::OnOpenReport, this);
+			m_LimitsBtn->Bind(wxEVT_BUTTON, &cCameraTestDialog::OnEditLimits, this);
+			m_AutoAnalyse->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { SaveLastPlan(); });
+		}
 
 		columns->Add(box, 2, wxEXPAND | wxTOP | wxRIGHT | wxBOTTOM, FromDIP(8));
 	}
@@ -327,6 +358,7 @@ auto cCameraTestDialog::PlanFromControls() const -> CameraTest::Plan
 	plan.temperature_tolerance_c = m_TempTolerance->GetValue();
 	plan.temperature_stable_min = m_TempStable->GetValue();
 	plan.temperature_timeout_min = m_TempTimeout->GetValue();
+	plan.analyse_after_run = m_AutoAnalyse->GetValue();
 
 	double fixed{};
 	wxString fixedText = m_FixedExposure->GetValue();
@@ -355,6 +387,7 @@ auto cCameraTestDialog::PlanToControls(const CameraTest::Plan& plan) -> void
 	m_TempTolerance->SetValue(plan.temperature_tolerance_c);
 	m_TempStable->SetValue(plan.temperature_stable_min);
 	m_TempTimeout->SetValue(plan.temperature_timeout_min);
+	m_AutoAnalyse->SetValue(plan.analyse_after_run);
 	m_FixedExposure->ChangeValue(wxString::FromCDouble(plan.exposure_ms));
 
 	if (m_Loops->GetNumberRows() > 0)
@@ -492,6 +525,7 @@ auto cCameraTestDialog::SetRunningState(bool running) -> void
 	m_StartBtn->Enable(!running && m_Caps.connected);
 	m_StopBtn->Enable(running);
 	m_OpenFolderBtn->Enable(!m_RunDir.empty() || !m_LastRunDir.empty());
+	UpdateAnalysisButtons();
 	if (!running) UpdateSummary();
 }
 
@@ -812,11 +846,24 @@ auto cCameraTestDialog::OnProgress(wxThreadEvent& evt) -> void
 
 auto cCameraTestDialog::OnLog(wxThreadEvent& evt) -> void
 {
-	const auto line = evt.GetString();
-	const bool problem = line.Contains("ERROR") || line.Contains("WARNING");
-	if (problem) m_LogCtrl->SetDefaultStyle(wxTextAttr(line.Contains("ERROR") ? *wxRED : wxColour(200, 120, 0)));
+	AppendLog(evt.GetString());
+}
+
+auto cCameraTestDialog::AppendLog(const wxString& line) -> void
+{
+	// The rich edit control gets a dark background in dark mode but keeps black as its
+	// default text colour, so pick every colour from the actual background.
+	const wxColour bg = m_LogCtrl->GetBackgroundColour();
+	const bool dark = (0.299 * bg.Red() + 0.587 * bg.Green() + 0.114 * bg.Blue()) < 128.0;
+
+	wxColour fg = dark ? wxColour(230, 230, 230) : wxColour(25, 25, 25);
+	if (line.Contains("ERROR") || line.Contains("failed"))
+		fg = dark ? wxColour(255, 120, 120) : wxColour(200, 30, 30);
+	else if (line.Contains("WARNING"))
+		fg = dark ? wxColour(240, 170, 60) : wxColour(170, 95, 0);
+
+	m_LogCtrl->SetDefaultStyle(wxTextAttr(fg, bg));
 	m_LogCtrl->AppendText(line + "\n");
-	if (problem) m_LogCtrl->SetDefaultStyle(wxTextAttr(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT)));
 }
 
 auto cCameraTestDialog::OnFinished(wxThreadEvent& evt) -> void
@@ -854,6 +901,13 @@ auto cCameraTestDialog::OnFinished(wxThreadEvent& evt) -> void
 	if (result.outcome == CameraTest::Outcome::Failed)
 		message += "\n\nThe frames saved so far are kept. Fix the problem and use \"Resume run...\" to continue.";
 	message += "\n\nRun folder:\n" + U(result.run_dir);
+
+	// Analyse what was saved (also for a stopped or failed run: the frames are still useful)
+	if (m_AutoAnalyse->GetValue() && result.frames_saved > 0 && !result.run_dir.empty())
+	{
+		if (StartAnalysis(result.run_dir, false))
+			message += "\n\nThe report is being written in the background (report.html in the run folder).";
+	}
 	wxMessageBox(message, title, icon | wxOK, IsShown() ? static_cast<wxWindow*>(this) : GetParent());
 }
 
@@ -893,4 +947,117 @@ auto cCameraTestDialog::LoadLastPlan() -> void
 	}
 
 	PlanToControls(plan);
+}
+
+/* ------------------------------------------------------------------------------------- */
+/* Analysis                                                                              */
+/* ------------------------------------------------------------------------------------- */
+
+auto cCameraTestDialog::LimitsPath() const -> wxString
+{
+	const wxFileName exe(wxStandardPaths::Get().GetExecutablePath());
+	return wxFileName(exe.GetPath() + wxFILE_SEP_PATH + "src", "camera_test_limits.json").GetFullPath();
+}
+
+auto cCameraTestDialog::UpdateAnalysisButtons() -> void
+{
+	m_AnalyseBtn->Enable(!m_Analysing);
+	m_AnalyseBtn->SetLabel(m_Analysing ? "Analysing..." : "Analyse run...");
+	m_OpenReportBtn->Enable(!m_Analysing && !m_LastReportPath.empty() && wxFileExists(U(m_LastReportPath)));
+}
+
+auto cCameraTestDialog::StartAnalysis(const std::string& runDir, bool openWhenDone) -> bool
+{
+	if (m_Analysing) return false;
+	if (m_AnalysisThread.joinable()) m_AnalysisThread.join();
+
+	m_Analysing = true;
+	m_AnalysisCancel = false;
+	UpdateAnalysisButtons();
+
+	AppendLog("Analysing " + U(runDir));
+	if (m_Hooks.setStatus) m_Hooks.setStatus("Camera test: analysing the run...");
+
+	CameraTestAnalysis::Options options{};
+	options.limits_path = S(LimitsPath());
+
+	m_AnalysisThread = std::thread([this, runDir, options, openWhenDone]()
+		{
+			auto report = std::make_shared<CameraTestAnalysis::Report>();
+			std::string error;
+			const bool ok = CameraTestAnalysis::Analyze(runDir, options,
+				[this](const std::string& s) { CallAfter([this, s] { AppendLog("  " + U(s)); }); },
+				&m_AnalysisCancel, *report, error);
+
+			CallAfter([this, ok, error, report, openWhenDone]()
+				{
+					m_Analysing = false;
+					wxString status;
+					if (ok)
+					{
+						m_LastReportPath = report->report_path;
+						const char* verdict = report->verdict == CameraTestAnalysis::Verdict::Pass ? "PASS"
+							: report->verdict == CameraTestAnalysis::Verdict::Fail ? "FAIL" : "not evaluated (no limits)";
+						status = wxString::Format("Camera test report written, result: %s", verdict);
+						for (const auto& w : report->warnings)
+							AppendLog("  WARNING: " + U(w));
+						if (openWhenDone)
+							wxLaunchDefaultBrowser(wxFileName::FileNameToURL(wxFileName(U(report->report_path))));
+					}
+					else
+						status = "Camera test analysis failed: " + U(error);
+
+					AppendLog(status);
+					if (m_Hooks.setStatus) m_Hooks.setStatus(status);
+					UpdateAnalysisButtons();
+				});
+		});
+	return true;
+}
+
+auto cCameraTestDialog::OnAnalyseRun(wxCommandEvent&) -> void
+{
+	const wxString start = !m_LastRunDir.empty() ? U(m_LastRunDir) : m_OutputDir->GetPath();
+	wxDirDialog dlg(this, "Choose a camera test run folder (it contains manifest.csv)", start, wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+	if (dlg.ShowModal() != wxID_OK) return;
+
+	const auto dir = dlg.GetPath();
+	if (!wxFileExists(wxFileName(dir, "manifest.csv").GetFullPath()))
+	{
+		wxMessageBox("This folder has no manifest.csv, so it is not a camera test run folder:\n" + dir,
+			"Analyse run", wxOK | wxICON_WARNING, this);
+		return;
+	}
+	if (!m_RunDir.empty() && wxFileName(dir).SameAs(wxFileName(U(m_RunDir))))
+	{
+		wxMessageBox("This run is still in progress. It is analysed automatically when it ends.",
+			"Analyse run", wxOK | wxICON_INFORMATION, this);
+		return;
+	}
+	StartAnalysis(S(dir), true);
+}
+
+auto cCameraTestDialog::OnOpenReport(wxCommandEvent&) -> void
+{
+	if (!m_LastReportPath.empty())
+		wxLaunchDefaultBrowser(wxFileName::FileNameToURL(wxFileName(U(m_LastReportPath))));
+}
+
+auto cCameraTestDialog::OnEditLimits(wxCommandEvent&) -> void
+{
+	const auto path = LimitsPath();
+	if (!wxFileExists(path))
+	{
+		std::string error;
+		if (!CameraTestAnalysis::WriteLimitsTemplate(S(path), error))
+		{
+			wxMessageBox("Cannot create the limits file:\n" + U(error), "Limits", wxOK | wxICON_ERROR, this);
+			return;
+		}
+		wxMessageBox("An example limits file was created:\n" + path +
+			"\n\nAdd an entry per camera model with its specification. The example entry has made-up values "
+			"and does not match any camera.", "Limits", wxOK | wxICON_INFORMATION, this);
+	}
+	if (!wxLaunchDefaultApplication(path))
+		wxLaunchDefaultApplication(wxFileName(path).GetPath());
 }

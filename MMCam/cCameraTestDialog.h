@@ -9,7 +9,9 @@
 
 #include <chrono>
 #include <functional>
+#include <atomic>
 #include <memory>
+#include <thread>
 
 #include "CameraTest.h"
 
@@ -76,7 +78,16 @@ private:
 	auto OnTimer(wxTimerEvent&) -> void;
 	auto OnProgress(wxThreadEvent&) -> void;
 	auto OnLog(wxThreadEvent&) -> void;
+	auto AppendLog(const wxString& line) -> void; // colours readable on light and dark backgrounds
 	auto OnFinished(wxThreadEvent&) -> void;
+
+	// analysis (runs in a background thread, writes report.html into the run folder)
+	auto StartAnalysis(const std::string& runDir, bool openWhenDone) -> bool;
+	auto UpdateAnalysisButtons() -> void;
+	auto LimitsPath() const -> wxString;
+	auto OnAnalyseRun(wxCommandEvent&) -> void;
+	auto OnOpenReport(wxCommandEvent&) -> void;
+	auto OnEditLimits(wxCommandEvent&) -> void;
 
 private:
 	CameraTestHooks m_Hooks{};
@@ -122,6 +133,13 @@ private:
 
 	wxButton* m_LoadBtn{}, * m_SaveBtn{}, * m_ResumeBtn{}, * m_OpenFolderBtn{};
 	wxButton* m_StartBtn{}, * m_StopBtn{}, * m_CloseBtn{};
+
+	wxCheckBox* m_AutoAnalyse{};
+	wxButton* m_AnalyseBtn{}, * m_OpenReportBtn{}, * m_LimitsBtn{};
+	std::thread m_AnalysisThread{};
+	std::atomic<bool> m_AnalysisCancel{ false };
+	bool m_Analysing{};
+	std::string m_LastReportPath{};
 };
 
 #endif // !CCAMERATESTDIALOG_H

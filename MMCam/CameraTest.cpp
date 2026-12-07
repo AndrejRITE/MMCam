@@ -300,6 +300,7 @@ namespace CameraTest
 			{ "temperature_tolerance_c", plan.temperature_tolerance_c },
 			{ "temperature_stable_min", plan.temperature_stable_min },
 			{ "temperature_timeout_min", plan.temperature_timeout_min },
+			{ "analyse_after_run", plan.analyse_after_run },
 			{ "loops", loops },
 		};
 	}
@@ -319,6 +320,7 @@ namespace CameraTest
 			p.temperature_tolerance_c = j.value("temperature_tolerance_c", p.temperature_tolerance_c);
 			p.temperature_stable_min = j.value("temperature_stable_min", p.temperature_stable_min);
 			p.temperature_timeout_min = j.value("temperature_timeout_min", p.temperature_timeout_min);
+			p.analyse_after_run = j.value("analyse_after_run", p.analyse_after_run);
 
 			if (j.contains("loops"))
 			{

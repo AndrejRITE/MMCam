@@ -83,6 +83,8 @@ namespace CameraTest
 
 		std::string notes{};
 
+		bool analyse_after_run{ true };     // write report.html when the run ends
+
 		std::vector<Loop> loops{};          // outermost first
 	};
 

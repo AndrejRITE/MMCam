@@ -167,6 +167,7 @@
     <ClInclude Include="CameraControl.h" />
     <ClInclude Include="CameraDiscovery.h" />
     <ClInclude Include="CameraTest.h" />
+    <ClInclude Include="CameraTestAnalysis.h" />
     <ClInclude Include="cCameraTestDialog.h" />
     <ClInclude Include="cApp.h" />
     <ClInclude Include="cCameraTelemetryPanel.h" />
@@ -210,6 +211,7 @@
     <ClCompile Include="AdvacamControl.cpp" />
     <ClCompile Include="CameraDiscovery.cpp" />
     <ClCompile Include="CameraTest.cpp" />
+    <ClCompile Include="CameraTestAnalysis.cpp" />
     <ClCompile Include="cCameraTestDialog.cpp" />
     <ClCompile Include="cApp.cpp" />
     <ClCompile Include="cCameraTelemetryPanel.cpp" />

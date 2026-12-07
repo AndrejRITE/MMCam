@@ -524,9 +524,29 @@
   run_info.json    camera model, serial, sensor, ROI, start time
   manifest.csv     one row per saved frame
   log.txt          human-readable log with warnings and errors
-  frames/*.tif     raw 16-bit frames</code></pre>
+  frames/*.tif     raw 16-bit frames
+  report.html      test report (written by the analysis)
+  analysis/        points.csv, conditions.csv, hot_pixels.csv, analysis.json</code></pre>
   <p><code>manifest.csv</code> columns: <code>seq, point, frame, file, exposure_ms, temperature_set_c, gain, read_mode, repeat, start_time, end_time, sensor_temp_start_c, sensor_temp_end_c, width, height, mean, std, min, max</code>.</p>
   <div class="callout"><b>Raw data</b>Frames are saved exactly as read from the sensor: no ROI crop, binning, background subtraction or filtering — ready for photon-transfer and dark-current analysis.</div>
+
+  <h2 id="ct-analysis">Analysis and report</h2>
+  <p>With <span class="ui">Analyse and write a report when the run ends</span> ticked (the default), MMCam analyses the saved frames as soon as a run ends — also a stopped or failed one — and writes <code>report.html</code> into the run folder. <span class="ui">Analyse run…</span> does the same for any run folder, including old ones, and opens the report in your web browser; <span class="ui">Open report</span> opens the last one again. The report is a single file that can be e-mailed, archived or printed to PDF.</p>
+  <p>Frames that belong together are grouped by <strong>condition</strong> (sensor temperature, gain, read mode); exposure time varies within a condition. For a dark-frame plan use at least 2 frames per point and two or more exposure times.</p>
+  <table class="wrap">
+    <tr><th>Value</th><th>How it is measured</th></tr>
+    <tr><td>Read noise</td><td>Temporal noise at the shortest exposure: standard deviation of the difference of two frames ÷ √2 (fixed patterns cancel).</td></tr>
+    <tr><td>Offset</td><td>Clipped mean of the mean frame.</td></tr>
+    <tr><td>Dark current</td><td>Slope of the offset against exposure time [ADU/s/pixel]. With several temperatures, also the doubling temperature.</td></tr>
+    <tr><td>DSNU</td><td>Pixel-to-pixel non-uniformity of the mean frame, with the temporal noise removed.</td></tr>
+    <tr><td>Row / column noise</td><td>Banding: the correlated part of row / column means, changing from frame to frame (noise) or fixed (FPN).</td></tr>
+    <tr><td>Hot / cold pixels</td><td>Pixels more than 6&nbsp;σ above / below the rest in <em>every</em> frame of a point, at the longest exposure. Pixels that are only sometimes high (random telegraph noise, cosmic rays) are not counted. Their positions are in <code>analysis/hot_pixels.csv</code>.</td></tr>
+  </table>
+  <p>The report also shows charts (dark signal and noise against exposure, dark current against temperature, sensor temperature and frame mean during the run, the pixel histogram) and a picture of the mean frame at the longest exposure, which shows gradients and amplifier glow.</p>
+
+  <h3 id="ct-limits">Pass/fail limits</h3>
+  <p><span class="ui">Limits…</span> opens <code>src\camera_test_limits.json</code> (an example is created the first time). Add one entry per camera model; <code>match</code> is compared with the camera description (for example <code>C1x26000T PRO</code>) or a serial number. Every limit is optional and is either a number or a table per gain or per temperature, for example <code>"max_dark_current_adu_s": { "-10": 0.01, "0": 0.03 }</code>. With limits for the tested camera, the report shows <strong>PASS</strong> or <strong>FAIL</strong> and a table of every check; without them it shows the measured values only.</p>
+  <div class="callout"><b>Electrons</b>Values are in ADU. Give the conversion gain as <code>e_per_adu</code> in the limits file (per gain if needed) to get read noise and dark current in electrons as well.</div>
 </section>
 
 <section class="page" id="spectroscopy" data-group="Measurements" data-title="Spectroscopy mode">
