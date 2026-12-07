@@ -364,8 +364,14 @@ namespace MainFrameVariables
 		std::string work_station{};
 		std::vector<std::string> xrayImagesCaptions{};
 
-		// Serialize/Deserialize using NLOHMANN_DEFINE_TYPE_INTRUSIVE
-		NLOHMANN_DEFINE_TYPE_INTRUSIVE
+		// Camera chosen in Settings: "work_station", "automatic" or "detected"
+		std::string camera_selection_mode{ "work_station" };
+		std::string camera_selection_manufacturer{};   // for "detected", e.g. MORAVIAN_INSTRUMENTS
+		std::string camera_selection_id{};             // for "detected", e.g. 21140
+		std::map<std::string, double> camera_pixel_sizes_um{}; // "MORAVIAN_INSTRUMENTS:21140" -> 3.76
+
+		// Serialize/Deserialize; keys missing in an older MMCam.ini keep their defaults
+		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT
 		(
 			InitializationFileStructure, 
 			dark_mode_on,
@@ -413,8 +419,13 @@ namespace MainFrameVariables
 			default_motors_name_third_tab,
 
 			upload_report_folder,
-			work_station, 
-			xrayImagesCaptions
+			work_station,
+			xrayImagesCaptions,
+
+			camera_selection_mode,
+			camera_selection_manufacturer,
+			camera_selection_id,
+			camera_pixel_sizes_um
 		)
 	};
 

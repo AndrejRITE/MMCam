@@ -24,6 +24,13 @@ int cSettings::ShowModal()
 	// Remember the current one so that Cancel really discards the change; otherwise the
 	// motors were rebuilt for the new station while the camera/pixel size stayed on the old one.
 	const auto previousWorkStation = m_WorkStations->initialized_work_station_num;
+	const auto previousCameraMode = m_Camera->mode;
+	const auto previousCameraManufacturer = m_Camera->manufacturerKey;
+	const auto previousCameraID = m_Camera->id;
+	const auto previousPixelSizes = m_Camera->pixelSizesUM;
+
+	// List the cameras that are connected now (a camera bench changes them often)
+	StartCameraDetection();
 
 	// Start with the OK button focused: Enter confirms and Esc cancels. With the work
 	// station drop-down focused, the native combo box swallowed both keys.
@@ -35,12 +42,26 @@ int cSettings::ShowModal()
 
 	result = wxDialog::ShowModal();  // Call the base class method
 
-	if (result != wxID_OK && m_WorkStations->initialized_work_station_num != previousWorkStation)
+	// "Automatic" needs the list, and the search must not outlive the dialog
+	WaitForCameraDetection();
+
+	if (result != wxID_OK)
 	{
-		m_WorkStations->initialized_work_station_num = previousWorkStation;
-		m_WorkStations->work_station_choice->SetSelection(previousWorkStation);
-		UpdateMotorsAndCameraTXTCtrls(previousWorkStation);
+		m_Camera->mode = previousCameraMode;
+		m_Camera->manufacturerKey = previousCameraManufacturer;
+		m_Camera->id = previousCameraID;
+		m_Camera->pixelSizesUM = previousPixelSizes;
+
+		if (m_WorkStations->initialized_work_station_num != previousWorkStation)
+		{
+			m_WorkStations->initialized_work_station_num = previousWorkStation;
+			m_WorkStations->work_station_choice->SetSelection(previousWorkStation);
+			UpdateMotorsAndCameraTXTCtrls(previousWorkStation);
+		}
+		RebuildCameraChoice();
 	}
+
+	ResolveSelectedCamera();
 
 	wxBusyCursor busy;
 
@@ -199,8 +220,9 @@ void cSettings::CreateMotorsSelection(wxBoxSizer* panel_sizer)
 		(
 			m_MainPanel.get(), 
 			wxID_ANY, 
-			"Choose the instrument configuration. Motors and the camera listed below\n"
-			"are taken from the selected work station file."
+			"Choose the instrument configuration. The motors are taken from the selected\n"
+			"work station file. Choose \"Camera only (no motors)\" to use just a camera.\n"
+			"The camera can be the work station's or any camera connected to this computer."
 		);
 		main_panel_sizer->Add(hint, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
 	}
@@ -395,22 +417,8 @@ auto cSettings::CreateAuxPage(wxWindow* parent, const wxSize&, const int&) -> wx
 
 auto cSettings::CreateCameraSection(wxPanel* panel, wxBoxSizer* panel_sizer) -> void
 {
-	auto cameraStaticBoxSizer = new wxStaticBoxSizer(wxHORIZONTAL, panel, "Camera");
+	auto cameraStaticBoxSizer = new wxStaticBoxSizer(wxVERTICAL, panel, "Camera");
 	auto box = cameraStaticBoxSizer->GetStaticBox();
-
-	auto label = new wxStaticText(box, wxID_ANY, "Serial number / ID:");
-	cameraStaticBoxSizer->Add(label, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(6));
-
-	m_Camera->idTxtCtrl = new wxTextCtrl
-	(
-		box,
-		SettingsVariables::ID::CAM_ID_TXT_CTRL,
-		wxT("None"),
-		wxDefaultPosition,
-		wxDefaultSize,
-		wxTE_CENTRE | wxTE_READONLY
-	);
-	m_Camera->idTxtCtrl->SetToolTip("Camera assigned to the selected work station");
 
 	for (auto i{ 0 }; i < m_WorkStations->work_stations_count; ++i)
 	{
@@ -421,11 +429,481 @@ auto cSettings::CreateCameraSection(wxPanel* panel, wxBoxSizer* panel_sizer) -> 
 			break;
 		}
 	}
-	m_Camera->idTxtCtrl->SetValue(m_Camera->selectedCameraIDStr);
 
-	cameraStaticBoxSizer->Add(m_Camera->idTxtCtrl, 1, wxEXPAND | wxALL, FromDIP(6));
+	// Camera choice + Refresh
+	{
+		auto row = new wxBoxSizer(wxHORIZONTAL);
+
+		m_Camera->choice = new wxChoice(box, SettingsVariables::ID::CAM_ID_TXT_CTRL, wxDefaultPosition, FromDIP(wxSize(420, -1)));
+		m_Camera->choice->SetToolTip
+		(
+			"The work station's camera, the first connected camera (automatic), "
+			"or one of the cameras connected to this computer."
+		);
+		row->Add(m_Camera->choice, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+
+		m_Camera->refreshBtn = new wxButton(box, wxID_ANY, "Refresh");
+		m_Camera->refreshBtn->SetToolTip("Search again for connected cameras (after plugging a camera in)");
+		row->Add(m_Camera->refreshBtn, 0, wxALIGN_CENTER_VERTICAL);
+
+		cameraStaticBoxSizer->Add(row, 0, wxEXPAND | wxALL, FromDIP(6));
+	}
+
+	// Pixel size
+	{
+		auto row = new wxBoxSizer(wxHORIZONTAL);
+		row->Add(new wxStaticText(box, wxID_ANY, "Pixel size [µm]:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+
+		m_Camera->pixelSizeTxtCtrl = new wxTextCtrl(box, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(80, -1)));
+		m_Camera->pixelSizeTxtCtrl->SetToolTip("Used for the scale bar, millimetre measurements and reports.");
+		row->Add(m_Camera->pixelSizeTxtCtrl, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+
+		m_Camera->pixelSizeHint = new wxStaticText(box, wxID_ANY, wxEmptyString);
+		m_Camera->pixelSizeHint->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+		row->Add(m_Camera->pixelSizeHint, 1, wxALIGN_CENTER_VERTICAL);
+
+		cameraStaticBoxSizer->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
+	}
+
+	m_Camera->choice->Bind(wxEVT_CHOICE, &cSettings::OnCameraChoice, this);
+	m_Camera->refreshBtn->Bind(wxEVT_BUTTON, &cSettings::OnRefreshCameras, this);
+	m_Camera->pixelSizeTxtCtrl->Bind(wxEVT_TEXT, &cSettings::OnPixelSizeText, this);
 
 	panel_sizer->Add(cameraStaticBoxSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
+}
+
+/* ------------------------------------------------------------------------------------- */
+/* Camera selection                                                                      */
+/* ------------------------------------------------------------------------------------- */
+
+namespace SettingsVariables
+{
+	auto CameraSelectionModeToString(CameraSelectionMode mode) -> std::string
+	{
+		switch (mode)
+		{
+		case CameraSelectionMode::Automatic: return "automatic";
+		case CameraSelectionMode::Detected: return "detected";
+		default: return "work_station";
+		}
+	}
+
+	auto CameraSelectionModeFromString(const std::string& text) -> CameraSelectionMode
+	{
+		if (text == "automatic") return CameraSelectionMode::Automatic;
+		if (text == "detected") return CameraSelectionMode::Detected;
+		return CameraSelectionMode::WorkStation;
+	}
+}
+
+auto cSettings::SetCameraSelection
+(
+	const std::string& mode,
+	const std::string& manufacturerKey,
+	const std::string& id,
+	const std::map<std::string, double>& pixelSizesUM
+) -> void
+{
+	m_Camera->mode = SettingsVariables::CameraSelectionModeFromString(mode);
+	m_Camera->manufacturerKey = manufacturerKey;
+	m_Camera->id = id;
+	m_Camera->pixelSizesUM = pixelSizesUM;
+
+	RebuildCameraChoice();
+	ResolveSelectedCamera();
+}
+
+auto cSettings::AddCameraOnlyStation() -> void
+{
+	const auto count = m_WorkStations->work_stations_count;
+	auto stations = std::make_unique<SettingsVariables::WorkStationData[]>(count + 1);
+	for (unsigned short i = 0; i < count; ++i)
+		stations[i] = std::move(m_WorkStations->work_station_data[i]);
+
+	auto& cameraOnly = stations[count];
+	cameraOnly.work_station_name = CameraOnlyStationName;
+	cameraOnly.selected_camera_in_data_file = "None";
+	cameraOnly.camera_only = true;
+	for (int m = 0; m < 9; ++m)
+		cameraOnly.selected_motors_in_data_file.Add("None");
+
+	m_WorkStations->work_station_data = std::move(stations);
+	m_WorkStations->work_stations_count = count + 1;
+	m_WorkStations->all_work_station_array_str.Add(cameraOnly.work_station_name);
+}
+
+auto cSettings::StartCameraDetection() -> void
+{
+	if (m_CameraDetectionRunning) return;
+
+	const auto activeVendor = static_cast<CameraDiscovery::Vendor>(static_cast<int>(m_CameraManufacturer));
+	m_CameraDetection = std::async
+	(
+		std::launch::async,
+		[active = m_ActiveCamera, activeVendor]() { return CameraDiscovery::Detect(active, activeVendor); }
+	);
+	m_CameraDetectionRunning = true;
+
+	if (m_Camera->refreshBtn) m_Camera->refreshBtn->Disable();
+	RebuildCameraChoice(); // shows "searching..."
+
+	if (!m_CameraDetectionTimer.GetOwner())
+	{
+		m_CameraDetectionTimer.SetOwner(this);
+		Bind(wxEVT_TIMER, [this](wxTimerEvent&)
+			{
+				if (m_CameraDetectionRunning &&
+					m_CameraDetection.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+					FinishCameraDetection();
+			}, m_CameraDetectionTimer.GetId());
+	}
+	m_CameraDetectionTimer.Start(100);
+}
+
+auto cSettings::FinishCameraDetection() -> void
+{
+	if (!m_CameraDetectionRunning) return;
+
+	m_CameraDetectionTimer.Stop();
+	std::vector<CameraDiscovery::Camera> found;
+	try { found = m_CameraDetection.get(); }
+	catch (...) {}
+
+	// The open camera is reported without its pixel size; keep what an earlier scan read
+	for (auto& cam : found)
+	{
+		if (cam.pixel_size_um > 0.0) continue;
+		for (const auto& old : m_Camera->detected)
+			if (old.vendor == cam.vendor && old.id == cam.id && old.pixel_size_um > 0.0)
+				cam.pixel_size_um = old.pixel_size_um;
+	}
+	m_Camera->detected = std::move(found);
+	m_CameraDetectionRunning = false;
+
+	if (m_Camera->refreshBtn) m_Camera->refreshBtn->Enable();
+	RebuildCameraChoice();
+}
+
+auto cSettings::WaitForCameraDetection() -> void
+{
+	if (!m_CameraDetectionRunning) return;
+
+	wxBusyCursor busy;
+	m_CameraDetection.wait();
+	FinishCameraDetection();
+}
+
+auto cSettings::CurrentEntry() const -> const SettingsVariables::CameraChoiceEntry*
+{
+	if (!m_Camera->choice) return nullptr;
+	const int sel = m_Camera->choice->GetSelection();
+	if (sel < 0 || sel >= static_cast<int>(m_Camera->entries.size())) return nullptr;
+	return &m_Camera->entries[sel];
+}
+
+auto cSettings::CameraForEntry(const SettingsVariables::CameraChoiceEntry& entry, CameraDiscovery::Camera& camera) const -> bool
+{
+	switch (entry.mode)
+	{
+	case SettingsVariables::CameraSelectionMode::WorkStation:
+	{
+		const auto& ws = m_WorkStations->work_station_data[m_WorkStations->initialized_work_station_num];
+		if (ws.camera_only || ws.selected_camera_in_data_file.IsEmpty() || ws.selected_camera_in_data_file == "None")
+			return false;
+		camera.vendor = static_cast<CameraDiscovery::Vendor>(static_cast<int>(ws.camera_manufacturer));
+		camera.id = ws.selected_camera_in_data_file.ToStdString(wxConvUTF8);
+		camera.pixel_size_um = ws.pixelSizeUM;
+		return true;
+	}
+	case SettingsVariables::CameraSelectionMode::Automatic:
+		if (m_Camera->detected.empty()) return false;
+		camera = m_Camera->detected.front();
+		return true;
+	case SettingsVariables::CameraSelectionMode::Detected:
+		camera = entry.camera;
+		return !camera.id.empty();
+	}
+	return false;
+}
+
+auto cSettings::PixelSizeFor(const CameraDiscovery::Camera& camera, wxString* source) const -> double
+{
+	const auto key = CameraDiscovery::CameraKey(camera.vendor, camera.id);
+	if (auto it = m_Camera->pixelSizesUM.find(key); it != m_Camera->pixelSizesUM.end() && it->second > 0.0)
+	{
+		if (source) *source = "Remembered for this camera";
+		return it->second;
+	}
+
+	if (camera.pixel_size_um > 0.0)
+	{
+		if (source) *source = "Read from the camera";
+		return camera.pixel_size_um;
+	}
+
+	// A work station file that uses the same camera knows its pixel size
+	for (unsigned short i = 0; i < m_WorkStations->work_stations_count; ++i)
+	{
+		const auto& ws = m_WorkStations->work_station_data[i];
+		if (!ws.camera_only && ws.pixelSizeUM > 0.0 &&
+			static_cast<int>(ws.camera_manufacturer) == static_cast<int>(camera.vendor) &&
+			ws.selected_camera_in_data_file.ToStdString(wxConvUTF8) == camera.id)
+		{
+			if (source) *source = "From work station \"" + ws.work_station_name + "\"";
+			return ws.pixelSizeUM;
+		}
+	}
+
+	if (source) *source = "Unknown - please enter the pixel size of this camera";
+	return 0.0;
+}
+
+auto cSettings::RebuildCameraChoice() -> void
+{
+	if (!m_Camera->choice) return;
+
+	const auto& ws = m_WorkStations->work_station_data[m_WorkStations->initialized_work_station_num];
+	const bool stationHasCamera = !ws.camera_only &&
+		!ws.selected_camera_in_data_file.IsEmpty() && ws.selected_camera_in_data_file != "None";
+
+	// Without motors there is no work station camera to fall back to
+	if (m_Camera->mode == SettingsVariables::CameraSelectionMode::WorkStation && ws.camera_only)
+		m_Camera->mode = SettingsVariables::CameraSelectionMode::Automatic;
+
+	auto& entries = m_Camera->entries;
+	entries.clear();
+	wxArrayString labels;
+
+	auto describe = [](const CameraDiscovery::Camera& c) -> wxString
+		{
+			wxString text = wxString::FromUTF8(CameraDiscovery::VendorDisplayName(c.vendor));
+			if (!c.model.empty() && c.model != c.id) text += " " + wxString::FromUTF8(c.model);
+			text += "  -  ID " + wxString::FromUTF8(c.id);
+			return text;
+		};
+
+	if (!ws.camera_only)
+	{
+		SettingsVariables::CameraChoiceEntry e{};
+		e.mode = SettingsVariables::CameraSelectionMode::WorkStation;
+		entries.push_back(e);
+		if (!stationHasCamera)
+			labels.Add("Work station camera:  none");
+		else
+			labels.Add("Work station camera:  " +
+			wxString::FromUTF8(CameraDiscovery::VendorDisplayName(static_cast<CameraDiscovery::Vendor>(static_cast<int>(ws.camera_manufacturer))))
+			+ "  -  ID " + ws.selected_camera_in_data_file);
+	}
+
+	{
+		SettingsVariables::CameraChoiceEntry e{};
+		e.mode = SettingsVariables::CameraSelectionMode::Automatic;
+		entries.push_back(e);
+		labels.Add(m_CameraDetectionRunning
+			? wxString("Automatic: first connected camera  (searching...)")
+			: m_Camera->detected.empty()
+			? wxString("Automatic: first connected camera  (none found)")
+			: "Automatic: first connected camera  (now: " + describe(m_Camera->detected.front()) + ")");
+	}
+
+	int selection = -1;
+	bool selectedDetectedFound = false;
+	for (const auto& cam : m_Camera->detected)
+	{
+		SettingsVariables::CameraChoiceEntry e{};
+		e.mode = SettingsVariables::CameraSelectionMode::Detected;
+		e.camera = cam;
+		entries.push_back(e);
+		labels.Add(describe(cam));
+
+		if (m_Camera->mode == SettingsVariables::CameraSelectionMode::Detected &&
+			CameraDiscovery::VendorKey(cam.vendor) == m_Camera->manufacturerKey && cam.id == m_Camera->id)
+		{
+			selection = static_cast<int>(entries.size()) - 1;
+			selectedDetectedFound = true;
+		}
+	}
+
+	// Keep a remembered camera that is not connected right now, so the choice is not lost
+	if (m_Camera->mode == SettingsVariables::CameraSelectionMode::Detected && !selectedDetectedFound && !m_Camera->id.empty())
+	{
+		SettingsVariables::CameraChoiceEntry e{};
+		e.mode = SettingsVariables::CameraSelectionMode::Detected;
+		CameraDiscovery::VendorFromKey(m_Camera->manufacturerKey, e.camera.vendor);
+		e.camera.id = m_Camera->id;
+		e.connected = false;
+		entries.push_back(e);
+		labels.Add(describe(e.camera) + (m_CameraDetectionRunning ? "" : "  (not connected)"));
+		selection = static_cast<int>(entries.size()) - 1;
+	}
+
+	if (selection < 0)
+	{
+		for (size_t i = 0; i < entries.size(); ++i)
+		{
+			if (entries[i].mode == m_Camera->mode && m_Camera->mode != SettingsVariables::CameraSelectionMode::Detected)
+			{
+				selection = static_cast<int>(i);
+				break;
+			}
+		}
+	}
+	if (selection < 0) selection = 0;
+
+	m_Camera->choice->Set(labels);
+	m_Camera->choice->SetSelection(selection);
+
+	// Keep the stored selection in step with what is shown
+	const auto& chosen = entries[selection];
+	m_Camera->mode = chosen.mode;
+	if (chosen.mode == SettingsVariables::CameraSelectionMode::Detected)
+	{
+		m_Camera->manufacturerKey = CameraDiscovery::VendorKey(chosen.camera.vendor);
+		m_Camera->id = chosen.camera.id;
+	}
+
+	UpdatePixelSizeControls();
+	if (m_MainPanel) m_MainPanel->Layout();
+}
+
+auto cSettings::UpdatePixelSizeControls() -> void
+{
+	if (!m_Camera->pixelSizeTxtCtrl) return;
+
+	const auto* entry = CurrentEntry();
+	CameraDiscovery::Camera camera{};
+	const bool hasCamera = entry && CameraForEntry(*entry, camera);
+
+	wxString hint;
+	double pixel = 0.0;
+	bool editable = false;
+
+	if (!hasCamera)
+	{
+		hint = "No camera";
+	}
+	else if (entry->mode == SettingsVariables::CameraSelectionMode::WorkStation)
+	{
+		pixel = camera.pixel_size_um;
+		hint = "From the work station file";
+	}
+	else
+	{
+		pixel = PixelSizeFor(camera, &hint);
+		editable = true;
+	}
+
+	m_Camera->pixelSizeTxtCtrl->ChangeValue(pixel > 0.0 ? wxString::FromCDouble(pixel, -1) : wxString());
+	m_Camera->pixelSizeTxtCtrl->SetEditable(editable);
+	m_Camera->pixelSizeTxtCtrl->Enable(hasCamera);
+	m_Camera->pixelSizeHint->SetLabel(hint);
+}
+
+auto cSettings::OnCameraChoice(wxCommandEvent& evt) -> void
+{
+	const auto* entry = CurrentEntry();
+	if (!entry) return;
+
+	m_Camera->mode = entry->mode;
+	if (entry->mode == SettingsVariables::CameraSelectionMode::Detected)
+	{
+		m_Camera->manufacturerKey = CameraDiscovery::VendorKey(entry->camera.vendor);
+		m_Camera->id = entry->camera.id;
+	}
+	UpdatePixelSizeControls();
+}
+
+auto cSettings::OnRefreshCameras(wxCommandEvent& evt) -> void
+{
+	StartCameraDetection();
+}
+
+auto cSettings::OnPixelSizeText(wxCommandEvent& evt) -> void
+{
+	const auto* entry = CurrentEntry();
+	CameraDiscovery::Camera camera{};
+	if (!entry || entry->mode == SettingsVariables::CameraSelectionMode::WorkStation || !CameraForEntry(*entry, camera))
+		return;
+
+	wxString text = m_Camera->pixelSizeTxtCtrl->GetValue();
+	text.Replace(",", ".");
+	double value{};
+	const auto key = CameraDiscovery::CameraKey(camera.vendor, camera.id);
+	if (text.ToCDouble(&value) && value > 0.0)
+	{
+		m_Camera->pixelSizesUM[key] = value;
+		m_Camera->pixelSizeHint->SetLabel("Remembered for this camera");
+	}
+}
+
+auto cSettings::OnOK(wxCommandEvent& evt) -> void
+{
+	WaitForCameraDetection(); // "Automatic" resolves against the finished list
+
+	const auto* entry = CurrentEntry();
+	CameraDiscovery::Camera camera{};
+
+	if (entry && entry->mode != SettingsVariables::CameraSelectionMode::WorkStation && CameraForEntry(*entry, camera))
+	{
+		wxString text = m_Camera->pixelSizeTxtCtrl->GetValue();
+		text.Replace(",", ".");
+		double value{};
+		if (!text.ToCDouble(&value) || value <= 0.0)
+		{
+			wxMessageBox
+			(
+				"Please enter the pixel size of the selected camera in micrometres.\n"
+				"It is needed for the scale bar, millimetre measurements and reports, and it is remembered for this camera.",
+				"Pixel size",
+				wxOK | wxICON_WARNING,
+				this
+			);
+			m_Camera->pixelSizeTxtCtrl->SetFocus();
+			return;
+		}
+		m_Camera->pixelSizesUM[CameraDiscovery::CameraKey(camera.vendor, camera.id)] = value;
+	}
+
+	evt.Skip(); // let the dialog close with wxID_OK
+}
+
+auto cSettings::ResolveSelectedCamera() -> void
+{
+	const auto& ws = m_WorkStations->work_station_data[m_WorkStations->initialized_work_station_num];
+
+	// Defaults: the work station's camera (also what older versions always did)
+	m_Camera->selectedCameraIDStr = ws.camera_only ? wxString("None") : ws.selected_camera_in_data_file;
+	m_CameraManufacturer = ws.camera_manufacturer;
+	m_PixelSizeUM = ws.pixelSizeUM;
+
+	SettingsVariables::CameraChoiceEntry entry{};
+	entry.mode = m_Camera->mode;
+	if (m_Camera->mode == SettingsVariables::CameraSelectionMode::WorkStation)
+		return;
+
+	if (m_Camera->mode == SettingsVariables::CameraSelectionMode::Detected)
+	{
+		if (m_Camera->id.empty() || !CameraDiscovery::VendorFromKey(m_Camera->manufacturerKey, entry.camera.vendor))
+			return;
+		entry.camera.id = m_Camera->id;
+		// Use what was detected (pixel size read from the camera), if it is connected
+		for (const auto& cam : m_Camera->detected)
+			if (cam.vendor == entry.camera.vendor && cam.id == entry.camera.id)
+				entry.camera = cam;
+	}
+
+	CameraDiscovery::Camera camera{};
+	if (!CameraForEntry(entry, camera))
+	{
+		m_Camera->selectedCameraIDStr = "None"; // automatic, but nothing connected
+		return;
+	}
+
+	m_Camera->selectedCameraIDStr = wxString::FromUTF8(camera.id);
+	m_CameraManufacturer = static_cast<SettingsVariables::CameraManufacturers>(static_cast<int>(camera.vendor));
+
+	const double pixel = PixelSizeFor(camera, nullptr);
+	m_PixelSizeUM = pixel > 0.0 ? pixel : 1.0; // never 0: it is used as a divisor
 }
 
 auto cSettings::CreateOtherSettings(wxBoxSizer* panel_sizer) -> void
@@ -446,6 +924,7 @@ void cSettings::InitComponents()
 void cSettings::BindControls()
 {
 	m_WorkStations->work_station_choice->Bind(wxEVT_CHOICE, &cSettings::OnWorkStationChoice, this);
+	Bind(wxEVT_BUTTON, &cSettings::OnOK, this, wxID_OK);
 }
 
 void cSettings::UpdateRangesTextCtrls()
@@ -569,10 +1048,11 @@ auto cSettings::UpdateMotorsAndCameraTXTCtrls(const short selected_work_station)
 		}
 	}
 
-	m_Camera->idTxtCtrl->SetValue(workStation.selected_camera_in_data_file);
-	m_Camera->selectedCameraIDStr = workStation.selected_camera_in_data_file;
-	m_PixelSizeUM = workStation.pixelSizeUM;
-	m_CameraManufacturer = workStation.camera_manufacturer;
+	// No motors to show for the built-in "Camera only" entry
+	m_MotorsNotebook->Enable(!workStation.camera_only);
+
+	RebuildCameraChoice();
+	ResolveSelectedCamera();
 
 	if (!workStation.configuration_errors.IsEmpty() && !workStation.configuration_error_was_shown)
 	{
@@ -685,19 +1165,10 @@ auto cSettings::LoadWorkStationFiles() -> void
 
 	if (jsonFiles.empty())
 	{
-		// Every accessor indexes work_station_data[initialized_work_station_num];
-		// provide one placeholder station so nothing reads out of bounds.
-		m_WorkStations->work_stations_count = 1;
-		m_WorkStations->work_station_data = std::make_unique<SettingsVariables::WorkStationData[]>(1);
-
-		auto& placeholder = m_WorkStations->work_station_data[0];
-		placeholder.work_station_name = "None";
-		placeholder.selected_camera_in_data_file = "None";
-		for (int m = 0; m < 9; ++m)
-			placeholder.selected_motors_in_data_file.Add("None");
-		placeholder.configuration_errors.Add("No work station files (*.json) were found in \"" + work_stations_path + "\".");
-
-		m_WorkStations->all_work_station_array_str.Add(placeholder.work_station_name);
+		// No work station files (e.g. a camera test bench): the built-in "Camera only"
+		// station is the only one, so every accessor still has an entry to index.
+		m_WorkStations->work_station_data.reset();
+		AddCameraOnlyStation();
 		m_WorkStations->initialized_work_station_num = 0;
 		return;
 	}
@@ -713,6 +1184,8 @@ auto cSettings::LoadWorkStationFiles() -> void
 
 		++i;
 	}
+
+	AddCameraOnlyStation();
 
 	if (m_WorkStations->initialized_work_station_num >= m_WorkStations->work_stations_count)
 		m_WorkStations->initialized_work_station_num = 0;

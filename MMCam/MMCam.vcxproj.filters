@@ -72,6 +72,9 @@
     <ClInclude Include="XimeaControl.h">
       <Filter>Header Files\Camera</Filter>
     </ClInclude>
+    <ClInclude Include="CameraDiscovery.h">
+      <Filter>Header Files\Camera</Filter>
+    </ClInclude>
     <ClInclude Include="CameraTest.h">
       <Filter>Header Files\Camera</Filter>
     </ClInclude>
@@ -183,6 +186,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="XimeaControl.cpp">
+      <Filter>Source Files\Camera</Filter>
+    </ClCompile>
+    <ClCompile Include="CameraDiscovery.cpp">
       <Filter>Source Files\Camera</Filter>
     </ClCompile>
     <ClCompile Include="CameraTest.cpp">

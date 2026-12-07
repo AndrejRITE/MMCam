@@ -16,6 +16,7 @@
 #include <iostream>
 #include <filesystem>
 #include <regex>
+#include <future>
 
 #include "rapidxml/rapidxml.hpp"
 #include "rapidxml/rapidxml_utils.hpp"
@@ -25,6 +26,7 @@
 #include "StandaMotor.h"
 #include "XeryonMotor.h"
 #include "XimeaControl.h"
+#include "CameraDiscovery.h"
 #include <wx/event.h>
 
 
@@ -127,9 +129,44 @@ namespace SettingsVariables
 		}
 	};
 
+	/*
+		Which camera MMCam opens:
+		- WorkStation: the camera written in the work station file (as before)
+		- Automatic:   the first camera found connected (camera test bench)
+		- Detected:    one specific connected camera picked from the list
+		Stored in MMCam.ini as "work_station" / "automatic" / "detected".
+	*/
+	enum class CameraSelectionMode { WorkStation, Automatic, Detected };
+
+	auto CameraSelectionModeToString(CameraSelectionMode mode) -> std::string;
+	auto CameraSelectionModeFromString(const std::string& text) -> CameraSelectionMode;
+
+	struct CameraChoiceEntry
+	{
+		CameraSelectionMode mode{ CameraSelectionMode::WorkStation };
+		CameraDiscovery::Camera camera{};  // for Detected
+		bool connected{ true };            // false: remembered selection not found now
+	};
+
 	struct Camera
 	{
-		wxTextCtrl* idTxtCtrl{};
+		wxChoice* choice{};
+		wxButton* refreshBtn{};
+		wxTextCtrl* pixelSizeTxtCtrl{};
+		wxStaticText* pixelSizeHint{};
+
+		std::vector<CameraChoiceEntry> entries{};
+		std::vector<CameraDiscovery::Camera> detected{};
+
+		// What the user selected (persisted)
+		CameraSelectionMode mode{ CameraSelectionMode::WorkStation };
+		std::string manufacturerKey{};   // for Detected
+		std::string id{};                // for Detected
+
+		// Remembered pixel sizes of cameras that are not in a work station file
+		std::map<std::string, double> pixelSizesUM{};
+
+		// Resolved camera MMCam should open
 		wxString selectedCameraIDStr{};
 	};
 
@@ -152,6 +189,9 @@ namespace SettingsVariables
 		// same as today. Non-empty => also enumerate Standa devices over
 		// the network at this address (see StandaMotorArray::InitAllMotors).
 		wxString standaIPAddress{};
+
+		// Built-in "Camera only (no motors)" entry: no file, no motors, camera picked from the list.
+		bool camera_only{ false };
 	};
 
 	struct WorkStations
@@ -390,6 +430,25 @@ public:
 	/* Camera */
 	auto GetSelectedCamera() const->wxString;
 
+	// The camera MMCam currently has open; it is listed from its own handle instead of
+	// being opened a second time while the list of connected cameras is built.
+	auto SetActiveCamera(std::shared_ptr<CameraControl> camera) -> void { m_ActiveCamera = std::move(camera); }
+
+	// Persisted camera choice (MMCam.ini)
+	auto SetCameraSelection
+	(
+		const std::string& mode,
+		const std::string& manufacturerKey,
+		const std::string& id,
+		const std::map<std::string, double>& pixelSizesUM
+	) -> void;
+	auto GetCameraSelectionMode() const -> std::string { return SettingsVariables::CameraSelectionModeToString(m_Camera->mode); }
+	auto GetCameraSelectionManufacturer() const -> std::string { return m_Camera->manufacturerKey; }
+	auto GetCameraSelectionID() const -> std::string { return m_Camera->id; }
+	auto GetCameraPixelSizes() const -> const std::map<std::string, double>& { return m_Camera->pixelSizesUM; }
+
+	static constexpr const char* CameraOnlyStationName = "Camera only (no motors)";
+
 	auto GetPixelSizeUM() const -> double { return m_PixelSizeUM; };
 	auto GetInitializedWorkStation() const -> wxString { return m_WorkStations->initialized_work_station; };
 	auto GetUploadReportFolder() const -> wxString { return m_UploadReportFolder; };
@@ -417,6 +476,29 @@ private:
 	auto CreateAuxPage(wxWindow* parent, const wxSize& txtCtrlSize, const int& topOffset) -> wxWindow*;
 
 	auto CreateCameraSection(wxPanel* panel, wxBoxSizer* panel_sizer) -> void;
+
+	// Camera selection
+	auto AddCameraOnlyStation() -> void;
+	// Detection runs in the background (some SDKs take seconds to start), so the dialog
+	// opens at once and the list fills in when it is done.
+	auto StartCameraDetection() -> void;
+	auto FinishCameraDetection() -> void;
+	auto WaitForCameraDetection() -> void;
+	auto RebuildCameraChoice() -> void;
+	auto OnCameraChoice(wxCommandEvent& evt) -> void;
+	auto OnRefreshCameras(wxCommandEvent& evt) -> void;
+	auto OnPixelSizeText(wxCommandEvent& evt) -> void;
+	auto OnOK(wxCommandEvent& evt) -> void;
+	// Camera the current choice entry stands for (WorkStation: from the file; Automatic:
+	// first connected). Returns false if there is none.
+	auto CameraForEntry(const SettingsVariables::CameraChoiceEntry& entry, CameraDiscovery::Camera& camera) const -> bool;
+	auto CurrentEntry() const -> const SettingsVariables::CameraChoiceEntry*;
+	// Pixel size for a camera that is not taken from the work station: remembered value,
+	// value read from the camera, or the value of a work station file listing the same camera.
+	auto PixelSizeFor(const CameraDiscovery::Camera& camera, wxString* source) const -> double;
+	auto UpdatePixelSizeControls() -> void;
+	// Sets selectedCameraIDStr / m_CameraManufacturer / m_PixelSizeUM from the selection.
+	auto ResolveSelectedCamera() -> void;
 	auto CreateOtherSettings(wxBoxSizer* panel_sizer) -> void;
 	void InitDefaultStateWidgets();
 	void InitComponents();
@@ -586,6 +668,10 @@ private:
 	std::unique_ptr<IMotorArray> m_XeryonMotors{};
 
 	std::unique_ptr<SettingsVariables::Camera> m_Camera{};
+	std::shared_ptr<CameraControl> m_ActiveCamera{};
+	std::future<std::vector<CameraDiscovery::Camera>> m_CameraDetection{};
+	wxTimer m_CameraDetectionTimer{};
+	bool m_CameraDetectionRunning{ false };
 	const int m_MotorsCount{ 6 };
 	std::unique_ptr<SettingsVariables::ProgressValues> m_Progress = std::make_unique<SettingsVariables::ProgressValues>();
 };

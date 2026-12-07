@@ -17,6 +17,34 @@ auto AdvacamControl::FindDeviceIndexBySerial() const -> int
 	return -1;
 }
 
+auto AdvacamControl::EnumerateDevices() -> std::vector<std::pair<std::string, std::string>>
+{
+	std::lock_guard<std::mutex> lock(s_ApiMutex);
+
+	std::vector<std::pair<std::string, std::string>> devices;
+
+	const bool initializedHere = s_RefCount == 0;
+	if (initializedHere && pxcInitialize() != 0)
+		return devices;
+
+	const int count = pxcGetDevicesCount();
+	for (int i = 0; i < count; ++i)
+	{
+		const int serial = pxcGetDeviceSerial(static_cast<unsigned>(i));
+		if (serial < 0)
+			continue;
+
+		char name[200] = "";
+		pxcGetDeviceName(static_cast<unsigned>(i), name, sizeof(name));
+		devices.emplace_back(std::to_string(serial), std::string(name));
+	}
+
+	if (initializedHere)
+		pxcExit();
+
+	return devices;
+}
+
 auto AdvacamControl::Initialize() -> bool
 {
 	std::lock_guard<std::mutex> lock(s_ApiMutex);

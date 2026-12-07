@@ -5901,6 +5901,13 @@ auto cMain::ReadInitializationFile() -> void
 #endif // !_DEBUG
 	}
 	
+	m_Settings->SetCameraSelection
+	(
+		m_Config->camera_selection_mode,
+		m_Config->camera_selection_manufacturer,
+		m_Config->camera_selection_id,
+		m_Config->camera_pixel_sizes_um
+	);
 	m_Settings->SetLastInitializedWorkStation(m_Config->work_station);
 
 	// Map stored rotation
@@ -5972,13 +5979,19 @@ void cMain::OnOpenSettings(wxCommandEvent& evt)
 {
 	m_CamPreview->SetFocus();
 
-	if (m_Settings->ShowModal() != wxID_OK) return;
-#ifndef _DEBUG
-#endif // !_DEBUG
+	// The open camera is listed from its own handle instead of being opened twice
+	m_Settings->SetActiveCamera(m_CameraControl);
+	const auto result = m_Settings->ShowModal();
+	m_Settings->SetActiveCamera(nullptr);
+	if (result != wxID_OK) return;
 
 	wxBusyCursor busy;
 
 	m_Config->work_station = m_Settings->GetInitializedWorkStation();
+	m_Config->camera_selection_mode = m_Settings->GetCameraSelectionMode();
+	m_Config->camera_selection_manufacturer = m_Settings->GetCameraSelectionManufacturer();
+	m_Config->camera_selection_id = m_Settings->GetCameraSelectionID();
+	m_Config->camera_pixel_sizes_um = m_Settings->GetCameraPixelSizes();
 	RewriteInitializationFile();
 
 	// Updating Preview panel variables
@@ -6032,22 +6045,22 @@ void cMain::OnOpenSettings(wxCommandEvent& evt)
 
 auto cMain::InitializeSelectedCamera() -> void
 {
-	// 1) Determine selection
-	const auto selectedId = m_CameraControl ? m_CameraControl->GetSerialNumber() : std::string();
+	// 1) What Settings resolved to (work station camera, automatic or a detected camera)
+	const auto defaultCameraName = wxString("None");
+	const auto selectedCamera = m_Settings->GetSelectedCamera();
+	const auto cameraManufacturer = m_Settings->GetCameraManufacturer();
+	const auto selectedKey = selectedCamera == defaultCameraName
+		? wxString()
+		: wxString::Format("%d:%s", static_cast<int>(cameraManufacturer), selectedCamera);
 
-	// 2) If same as active, and camera object exists and is connected -> do nothing
-	{
-		auto cam = m_CameraControl; // shared_ptr copy
-		if (cam && selectedId == m_ActiveCameraIdentifier)
-		{
-			if (cam->IsConnected())   // replace with your actual check
-				return;
-			// If same id but not connected, allow re-init below.
-		}
-	}
+	// 2) The same camera is already open and connected -> nothing to do.
+	// (Compare against what Settings selected, not the open camera's own serial number,
+	// otherwise switching to another camera would never take effect.)
+	if (m_CameraControl && m_CameraControl->IsConnected() && !selectedKey.IsEmpty() && selectedKey == m_ActiveCameraIdentifier)
+		return;
 
-	// We don't need to initialize camera twice!
-	if (m_CameraControl && m_CameraControl->IsConnected())
+	// 3) Release the current camera
+	if (m_CameraControl)
 	{
 		if (m_CameraTabControls->startStopLiveCapturingTglBtn->GetValue())
 		{
@@ -6056,14 +6069,16 @@ auto cMain::InitializeSelectedCamera() -> void
 			ProcessEvent(evt);
 		}
 
+		if (m_TemperatureThread) m_TemperatureThread->Stop();
 		m_CameraControl.reset();
 	}
+	m_ActiveCameraIdentifier.clear();
 
-	auto defaultCameraName = wxString("None");
-	auto selectedCamera = m_Settings->GetSelectedCamera();
-	if (selectedCamera == defaultCameraName) return;
-
-	auto cameraManufacturer = m_Settings->GetCameraManufacturer();
+	if (selectedKey.IsEmpty())
+	{
+		DisableControlsAfterUnsuccessfulCameraInitialization();
+		return;
+	}
 
 	if (cameraManufacturer == SettingsVariables::CameraManufacturers::ADVACAM)
 		m_CameraControl = std::make_shared<AdvacamControl>(selectedCamera.ToStdString());
@@ -6074,7 +6089,8 @@ auto cMain::InitializeSelectedCamera() -> void
 	else if (cameraManufacturer == SettingsVariables::CameraManufacturers::XIMEA)
 		m_CameraControl = std::make_shared<XimeaControl>(selectedCamera.ToStdString());
 
-	m_CameraControl->Initialize();
+	if (m_CameraControl)
+		m_CameraControl->Initialize();
 
 	if (m_CameraTelemetryPanel)
 		m_CameraTelemetryPanel->ClearTelemetry();
@@ -6087,8 +6103,8 @@ auto cMain::InitializeSelectedCamera() -> void
 		return;
 	}
 
-	m_ActiveCameraIdentifier = selectedCamera;
-	
+	m_ActiveCameraIdentifier = selectedKey;
+
 	m_OutputImageSize = wxSize(m_CameraControl->GetWidth(), m_CameraControl->GetHeight());
 	m_CamPreview->SetCameraSensorSize(m_OutputImageSize);
 

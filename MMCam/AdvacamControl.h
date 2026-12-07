@@ -7,6 +7,8 @@
 #include <string>
 #include <memory>
 #include <mutex>
+#include <utility>
+#include <vector>
 
 /*
 	Talks to an Advacam MiniPiX (classic Timepix / TPX chip, 256x256 px) through
@@ -79,6 +81,10 @@ public:
 	};
 
 	bool HasTelemetry() const override { return true; }
+
+	// Lists the connected devices as (serial, name). Initializes PIXet temporarily if no
+	// AdvacamControl has it open, respecting the shared reference count.
+	static auto EnumerateDevices() -> std::vector<std::pair<std::string, std::string>>;
 
 protected:
 	std::string m_CameraSN{};
