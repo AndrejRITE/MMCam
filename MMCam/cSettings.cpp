@@ -452,7 +452,7 @@ auto cSettings::CreateCameraSection(wxPanel* panel, wxBoxSizer* panel_sizer) -> 
 	// Pixel size
 	{
 		auto row = new wxBoxSizer(wxHORIZONTAL);
-		row->Add(new wxStaticText(box, wxID_ANY, "Pixel size [µm]:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+		row->Add(new wxStaticText(box, wxID_ANY, "Pixel size [um]:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
 
 		m_Camera->pixelSizeTxtCtrl = new wxTextCtrl(box, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(80, -1)));
 		m_Camera->pixelSizeTxtCtrl->SetToolTip("Used for the scale bar, millimetre measurements and reports.");

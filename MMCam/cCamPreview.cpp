@@ -1513,7 +1513,7 @@ auto cCamPreview::DrawEmptyState(wxGraphicsContext* gc) -> void
 	const int iconSide = std::clamp(std::min(size.GetWidth(), size.GetHeight()) / 6, 32, 96);
 
 	const wxString title = "No image";
-	const wxString hint = "Capture a frame with the camera controls on the right,\nor open an existing image via File → Open (Ctrl+O).";
+	const wxString hint = "Capture a frame with the camera controls on the right,\nor open an existing image via File -> Open (Ctrl+O).";
 
 	const wxFont titleFont(14, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
 	const wxFont hintFont(10, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
