@@ -1,961 +1,23 @@
 #include "cGenerateReportDialog.h"
 
 #include "wx/fileconf.h"
+#include "wx/statline.h"
+#include "wx/imaglist.h"
 
 wxIMPLEMENT_CLASS(cGenerateReportDialog, wxPropertySheetDialog);
-wxBEGIN_EVENT_TABLE(cGenerateReportDialog, wxPropertySheetDialog)
-    EVT_CHOICE(GenerateReportVariables::ID_IMG_DATA_TYPE, cGenerateReportDialog::OnDataTypeChoice)
-wxEND_EVENT_TABLE()
-
-cGenerateReportDialog::cGenerateReportDialog
-(
-    wxWindow* parent, 
-	GenerateReportVariables::InputParameters inputParameters
-)
-{
-    m_InputParameters = std::make_unique<GenerateReportVariables::InputParameters>(inputParameters);
-
-    Create(parent, wxID_ANY, "Generate Report", wxDefaultPosition, wxDefaultSize,
-        wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
-
-	CreateButtons(wxOK | wxCANCEL);
-    Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnExitButtonClicked, this);
-
-    auto notebook = GetBookCtrl();
-
-	auto size = wxSize(16, 16);
-	auto imageList = new wxImageList(size.GetWidth(), size.GetHeight(), true);
-
-    notebook->SetImageList(imageList);
-    int imgIndexReportVariables{}, imgIndexFFC{}, imgIndexInputImages{};
-
-	{
-		auto bitmap = wxART_FILE_PRESENT;
-		auto client = wxART_CLIENT_MATERIAL_ROUND;
-		auto color = wxColour(0, 162, 232);
-
-		auto bmp = wxMaterialDesignArtProvider::GetBitmap
-		(
-			bitmap,
-			client,
-			size,
-			color
-		);
-
-		imgIndexReportVariables = imageList->Add(bmp);
-	}
-
-	{
-		auto bitmap = wxART_FLIP_TO_BACK;
-		auto client = wxART_CLIENT_MATERIAL_ROUND;
-		auto color = wxColour(238, 138, 248);
-
-		auto bmp = wxMaterialDesignArtProvider::GetBitmap
-		(
-			bitmap,
-			client,
-			size,
-			color
-		);
-
-		imgIndexFFC = imageList->Add(bmp);
-	}
-
-	{
-		auto bitmap = wxART_IMAGE_SEARCH;
-		auto client = wxART_CLIENT_MATERIAL_ROUND;
-		auto color = wxColour(117, 250, 97);
-
-		auto bmp = wxMaterialDesignArtProvider::GetBitmap
-		(
-			bitmap,
-			client,
-			size,
-			color
-		);
-
-		imgIndexInputImages = imageList->Add(bmp);
-	}
-
-    auto reportVariables = CreateReportVariablesPage(notebook);
-    auto flatFieldPage = CreateFlatFieldPage(notebook);
-    auto inputImagesPage = CreateInputImagesPage(notebook);
-
-    notebook->AddPage
-    (
-        reportVariables, 
-        "Report Details", 
-#ifdef _DEBUG
-        false,
-#else
-        true, 
-#endif // _DEBUG
-        imgIndexReportVariables
-    );
-    
-    notebook->AddPage
-    (
-        flatFieldPage, 
-        "Reference Images", 
-        false, 
-        imgIndexFFC
-    );
-    
-    notebook->AddPage
-    (
-        inputImagesPage, 
-        "Measurement Images", 
-#ifdef _DEBUG
-        true,
-#else
-        false, 
-#endif // _DEBUG
-        imgIndexInputImages
-    );
-
-    LoadRememberedValues();
-
-    m_StartPositionTxtCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent& e) { UpdatePositionsSummary(); e.Skip(); });
-    m_StepTxtCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent& e) { UpdatePositionsSummary(); e.Skip(); });
-    UpdatePositionsSummary();
-
-    if (auto* okButton = FindWindow(wxID_OK))
-    {
-        if (auto* button = wxDynamicCast(okButton, wxButton))
-        {
-            button->SetLabel("&Generate...");
-            button->SetToolTip("Check the inputs, then choose where to save the PDF report");
-        }
-    }
-
-    LayoutDialog();
-    SetMinSize(GetSize());
-}
-
-wxPanel* cGenerateReportDialog::CreateReportVariablesPage(wxWindow* parent)
-{
-    wxPanel* panel = new wxPanel(parent, wxID_ANY);
-    wxBoxSizer* topSizer = new wxBoxSizer(wxVERTICAL);
-
-    wxStaticBox* reportParametersStaticBox = new wxStaticBox(panel, wxID_ANY, "Report Parameters");
-
-
-    {
-        wxStaticBoxSizer* staticBoxSizer = new wxStaticBoxSizer(reportParametersStaticBox, wxVERTICAL);
-
-        wxSizer* const settings_grid_sizer = new wxGridSizer(2);
-
-        // Report Name
-        {
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Report Name:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            m_ReportNameTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_REPORT_NAME_TXT_CTRL,
-                    wxString("TEST REPORT"),
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            settings_grid_sizer->Add(m_ReportNameTxtCtrl.get(), wxSizerFlags(1).Expand().Align(wxALIGN_CENTER_VERTICAL));
-        }
-
-        // Optics Scheme
-        {
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Optics Scheme:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            wxArrayString pngFiles;
-            GetPngFiles(m_ReportGeneratorPath, pngFiles);
-
-            m_OpticsSchemeChoice = std::make_unique<wxChoice>
-                (
-                    panel,
-                    GenerateReportVariables::ID_OPTICS_CHEME_CHOICE,
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    pngFiles
-                );
-
-            if (!pngFiles.IsEmpty())
-				m_OpticsSchemeChoice->SetSelection(0);
-
-            settings_grid_sizer->Add(m_OpticsSchemeChoice.get(), wxSizerFlags(1).Expand().Align(wxALIGN_CENTER_VERTICAL));
-        }
-
-
-        // Author
-        {
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Author:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            m_AuthorTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_REPORT_AUTHOR_TXT_CTRL,
-#ifdef _DEBUG
-                    wxString("Andrej"),
-#else
-                    wxString("Veronika Marsikova"),
-#endif // _DEBUG
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            settings_grid_sizer->Add(m_AuthorTxtCtrl.get(), wxSizerFlags(1).Expand().Align(wxALIGN_CENTER_VERTICAL));
-        }
-
-        // Customer
-        {
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Customer:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            m_CustomerTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_CUSTOMER_TXT_CTRL,
-                    wxString("BRU"),
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            settings_grid_sizer->Add(m_CustomerTxtCtrl.get(), wxSizerFlags(1).Expand().Align(wxALIGN_CENTER_VERTICAL));
-        }
-
-        // Optics Serial Number
-        {
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Serial Number:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            m_OpticsSerialNumberTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_OPTICS_SERIAL_NUMBER_TXT_CTRL,
-                    wxString("037"),
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            settings_grid_sizer->Add(m_OpticsSerialNumberTxtCtrl.get(), wxSizerFlags(1).Expand().Align(wxALIGN_CENTER_VERTICAL));
-        }
-
-        // Optics Product Number
-        {
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Product Number:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            m_OpticsProductNumberTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_OPTICS_PRODUCT_NUMBER_TXT_CTRL,
-                    wxString("037-066"),
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            settings_grid_sizer->Add(m_OpticsProductNumberTxtCtrl.get(), wxSizerFlags(1).Expand().Align(wxALIGN_CENTER_VERTICAL));
-        }
-
-        // Optics Type
-        {
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Optics Type:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            m_OpticsTypeTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_OPTICS_TYPE_TXT_CTRL,
-                    wxString("C0-06-19"),
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            settings_grid_sizer->Add(m_OpticsTypeTxtCtrl.get(), wxSizerFlags(1).Expand().Align(wxALIGN_CENTER_VERTICAL));
-        }
-
-        // Start Position
-        {
-            wxBoxSizer* horSizer = new wxBoxSizer(wxHORIZONTAL);
-
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Start Position:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            wxFloatingPointValidator<double> val(2, NULL, wxNUM_VAL_ZERO_AS_BLANK);
-            //val.SetMin(1);
-            m_StartPositionTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_START_POSITION_TXT_CTRL,
-                    wxString("22.50"),
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            m_StartPositionTxtCtrl->SetValidator(val);
-
-            horSizer->Add(m_StartPositionTxtCtrl.get(), 0, wxALIGN_CENTER_VERTICAL);
-            horSizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "[mm]"
-                ),
-                0, wxLEFT | wxALIGN_CENTER_VERTICAL, 5
-            );
-            settings_grid_sizer->Add(horSizer, 0, wxEXPAND);
-        }
-
-        // Step
-        {
-            wxBoxSizer* horSizer = new wxBoxSizer(wxHORIZONTAL);
-
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Step:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            wxFloatingPointValidator<double> val(3, NULL, wxNUM_VAL_ZERO_AS_BLANK);
-            m_StepTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_STEP_TXT_CTRL,
-                    wxString("0.025"),
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            m_StepTxtCtrl->SetValidator(val);
-
-            horSizer->Add(m_StepTxtCtrl.get(), 0, wxALIGN_CENTER_VERTICAL);
-            horSizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "[mm]"
-                ),
-                0, wxLEFT | wxALIGN_CENTER_VERTICAL, 5
-            );
-            settings_grid_sizer->Add(horSizer, 0, wxEXPAND);
-        }
-
-        // Focus Exposure
-        {
-            wxBoxSizer* horSizer = new wxBoxSizer(wxHORIZONTAL);
-
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Focus Exposure:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            wxIntegerValidator<unsigned int> val(NULL);
-            val.SetMin(1);
-            m_FocusExposureTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_FOCUS_EXPOSURE_TXT_CTRL,
-                    wxString("8"),
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            m_FocusExposureTxtCtrl->SetValidator(val);
-
-            horSizer->Add(m_FocusExposureTxtCtrl.get(), 0, wxALIGN_CENTER_VERTICAL);
-            horSizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "[ms]"
-                ),
-                0, wxLEFT | wxALIGN_CENTER_VERTICAL, 5
-            );
-            settings_grid_sizer->Add(horSizer, 0, wxEXPAND);
-        }
-
-        // Circle Exposure
-        {
-            wxBoxSizer* horSizer = new wxBoxSizer(wxHORIZONTAL);
-
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Circle Exposure:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            wxIntegerValidator<unsigned int> val(NULL);
-            val.SetMin(1);
-            m_CircleExposureTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_CIRCLE_EXPOSURE_TXT_CTRL,
-                    wxString("150"),
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            m_CircleExposureTxtCtrl->SetValidator(val);
-
-            horSizer->Add(m_CircleExposureTxtCtrl.get(), 0, wxALIGN_CENTER_VERTICAL);
-            horSizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "[ms]"
-                ),
-                0, wxLEFT | wxALIGN_CENTER_VERTICAL, 5
-            );
-            settings_grid_sizer->Add(horSizer, 0, wxEXPAND);
-        }
-
-
-        staticBoxSizer->Add(settings_grid_sizer, 0, wxEXPAND | wxALL, 5);
-
-        m_PositionsSummaryText = new wxStaticText(panel, wxID_ANY, wxEmptyString);
-        m_PositionsSummaryText->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
-        staticBoxSizer->Add(m_PositionsSummaryText, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10);
-		topSizer->Add(staticBoxSizer, wxSizerFlags(1).Expand().Border(wxALL, 5));
-    }
-
-
-    panel->SetSizerAndFit(topSizer);
-    return panel;
-}
-
-wxPanel* cGenerateReportDialog::CreateFlatFieldPage(wxWindow* parent)
-{
-    wxPanel* panel = new wxPanel(parent, wxID_ANY);
-    wxBoxSizer* topSizer = new wxBoxSizer(wxVERTICAL);
-
-    {
-        auto hint = new wxStaticText
-        (
-            panel, wxID_ANY,
-            "Dark (black) and flat (white) 16-bit TIFF images, the same size as the measurement images.\n"
-            "The black and white images correct the focus series; the circle black image corrects the circle series."
-        );
-        hint->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
-        topSizer->Add(hint, 0, wxALL, 8);
-    }
-
-    wxStaticBox* imageParametersStaticBox = new wxStaticBox(panel, wxID_ANY, "Image Parameters");
-    {
-        wxStaticBoxSizer* staticBoxSizer = new wxStaticBoxSizer(imageParametersStaticBox, wxVERTICAL);
-
-        wxSizer* const settings_grid_sizer = new wxGridSizer(2);
-        // Data Type
-        {
-            wxArrayString dataTypeChoices;
-            {
-                dataTypeChoices.Add("8-bit");
-                dataTypeChoices.Add("16-bit Signed");
-                dataTypeChoices.Add("16-bit Unsigned");
-            }
-
-            m_ImgDataTypeChoice = std::make_unique<wxChoice>
-                (
-                    panel,
-                    GenerateReportVariables::ID_IMG_DATA_TYPE,
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    dataTypeChoices
-                );
-            m_ImgDataTypeChoice->SetSelection(2);
-            m_ImgDataTypeChoice->Disable();
-
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Data type:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            settings_grid_sizer->Add(m_ImgDataTypeChoice.get(), wxSizerFlags(1).Expand().Align(wxALIGN_CENTER_VERTICAL));
-        }
-        // Image Width
-        {
-            wxBoxSizer* imageWidthSizer = new wxBoxSizer(wxHORIZONTAL);
-
-
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Width:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            wxIntegerValidator<unsigned int> val(NULL, wxNUM_VAL_THOUSANDS_SEPARATOR);
-            val.SetMin(1);
-            m_ImgWidthTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_IMG_WIDTH,
-                    wxString("0"),
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            m_ImgWidthTxtCtrl->SetToolTip("Only non-zero positive values are accepted");
-            m_ImgWidthTxtCtrl->SetValidator(val);
-            m_ImgWidthTxtCtrl->Disable();
-
-#ifdef _DEBUG
-            //m_ImgWidthTxtCtrl->ChangeValue(wxString::Format(wxT("%i"), 2592));
-#endif // _DEBUG
-
-            imageWidthSizer->Add(m_ImgWidthTxtCtrl.get(), 0, wxALIGN_CENTER_VERTICAL);
-            imageWidthSizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "[px]"
-                ),
-                0, wxLEFT | wxALIGN_CENTER_VERTICAL, 5
-            );
-            settings_grid_sizer->Add(imageWidthSizer, 0, wxEXPAND);
-        }
-        // Image Height
-        {
-            wxBoxSizer* imageHeightSizer = new wxBoxSizer(wxHORIZONTAL);
-
-            settings_grid_sizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "&Height:"
-                ),
-                0, wxALL | wxALIGN_CENTER_VERTICAL, 5
-            );
-
-            wxIntegerValidator<unsigned int> val(NULL, wxNUM_VAL_THOUSANDS_SEPARATOR);
-            val.SetMin(1);
-            m_ImgHeightTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_IMG_HEIGHT,
-                    wxString("0"),
-                    wxDefaultPosition,
-                    wxDefaultSize,
-                    wxTE_CENTRE
-                );
-            m_ImgHeightTxtCtrl->SetToolTip("Only non-zero positive values are accepted");
-            m_ImgHeightTxtCtrl->SetValidator(val);
-            m_ImgHeightTxtCtrl->Disable();
-
-#ifdef _DEBUG
-            //m_ImgHeightTxtCtrl->ChangeValue(wxString::Format(wxT("%i"), 1944));
-#endif // _DEBUG
-
-            imageHeightSizer->Add(m_ImgHeightTxtCtrl.get(), 0, wxALIGN_CENTER_VERTICAL);
-
-            imageHeightSizer->Add
-            (
-                new wxStaticText
-                (
-                    panel,
-                    wxID_ANY,
-                    "[px]"
-                ),
-                0, wxLEFT | wxALIGN_CENTER_VERTICAL, 5
-            );
-            settings_grid_sizer->Add(imageHeightSizer, 0, wxEXPAND);
-        }
-        staticBoxSizer->Add(settings_grid_sizer, 0, wxCENTER | wxALL, 5);
-		//topSizer->Add(staticBoxSizer, wxSizerFlags(1).Expand().Border(wxALL, 5));
-		topSizer->Add(staticBoxSizer, 0, wxEXPAND | wxALL, 5);
-    }
-
-
-	// Original Black Image
-    wxStaticBox* blackStaticBox = new wxStaticBox(panel, wxID_ANY, "Original Black Image");
-    {
-        blackStaticBox->SetBackgroundColour(wxColor(90, 90, 90));
-
-        wxStaticBoxSizer* staticBoxSizer = new wxStaticBoxSizer(blackStaticBox, wxVERTICAL);
-        {
-            wxBoxSizer* horizontalSizer = new wxBoxSizer(wxHORIZONTAL);
-
-            m_OriginalBlackImgPathTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_ORIGINAL_BLACK_PATH_TXT_CTRL,
-                    wxT("Black Image Path..."),
-                    wxDefaultPosition, wxDefaultSize,
-					wxTE_LEFT | wxTE_READONLY
-                );
-
-            horizontalSizer->Add(m_OriginalBlackImgPathTxtCtrl.get(), 1, wxLEFT | wxRIGHT | wxEXPAND, 2);
-
-			auto bmp = wxMaterialDesignArtProvider::GetBitmap
-			(
-				wxART_TOGGLE_OFF, 
-				wxART_CLIENT_AWESOME_SOLID, 
-				wxSize(16, 16), 
-				wxColour(255, 0, 0)
-			);
-
-            m_OpenOriginalBlackImgBtn = std::make_unique<wxBitmapButton>
-                (
-                    panel,
-                    GenerateReportVariables::ID_OPEN_ORIGINAL_BLACK_BTN,
-                    bmp
-                );
-			m_OpenOriginalBlackImgBtn->SetToolTip("Select the image (click again to clear it)");
-			m_OpenOriginalBlackImgBtn->Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnOpenOriginalBlackImageBtn, this);
-
-            horizontalSizer->Add(m_OpenOriginalBlackImgBtn.get(), 0, wxRIGHT, 2);
-
-            staticBoxSizer->Add(horizontalSizer, 0, wxEXPAND);
-        }
-		topSizer->Add(staticBoxSizer, 0, wxEXPAND | wxLEFT | wxRIGHT, 5);
-    }
-
-	// Original White Image
-    wxStaticBox* whiteStaticBox = new wxStaticBox(panel, wxID_ANY, "Original White Image");
-    {
-        whiteStaticBox->SetBackgroundColour(wxColor(162, 162, 162));
-        wxStaticBoxSizer* staticBoxSizer = new wxStaticBoxSizer(whiteStaticBox, wxVERTICAL);
-        {
-            wxBoxSizer* horizontalSizer = new wxBoxSizer(wxHORIZONTAL);
-
-            m_OriginalWhiteImgPathTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_ORIGINAL_WHITE_PATH_TXT_CTRL,
-                    wxT("White Image Path..."),
-                    wxDefaultPosition, wxDefaultSize,
-					wxTE_LEFT | wxTE_READONLY
-                );
-
-            horizontalSizer->Add(m_OriginalWhiteImgPathTxtCtrl.get(), 1, wxLEFT | wxRIGHT | wxEXPAND, 2);
-
-			auto bmp = wxMaterialDesignArtProvider::GetBitmap
-			(
-				wxART_TOGGLE_OFF, 
-				wxART_CLIENT_AWESOME_SOLID, 
-				wxSize(16, 16), 
-				wxColour(255, 0, 0)
-			);
-
-            m_OpenOriginalWhiteImgBtn = std::make_unique<wxBitmapButton>
-                (
-                    panel,
-                    GenerateReportVariables::ID_OPEN_ORIGINAL_WHITE_BTN,
-                    bmp
-                );
-
-			m_OpenOriginalWhiteImgBtn->SetToolTip("Select the image (click again to clear it)");
-			m_OpenOriginalWhiteImgBtn->Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnOpenOriginalWhiteImageBtn, this);
-
-            horizontalSizer->Add(m_OpenOriginalWhiteImgBtn.get(), 0, wxRIGHT, 2);
-            staticBoxSizer->Add(horizontalSizer, 0, wxEXPAND);
-        }
-		topSizer->Add(staticBoxSizer,0, wxEXPAND | wxLEFT | wxRIGHT, 5);
-    }
-
-    topSizer->AddStretchSpacer();
-
-	// Circle Black Image
-    wxStaticBox* circleBlackStaticBox = new wxStaticBox(panel, wxID_ANY, "Circle Black Image");
-    {
-        circleBlackStaticBox->SetBackgroundColour(wxColor(90, 90, 90));
-
-        wxStaticBoxSizer* staticBoxSizer = new wxStaticBoxSizer(circleBlackStaticBox, wxVERTICAL);
-        {
-            wxBoxSizer* horizontalSizer = new wxBoxSizer(wxHORIZONTAL);
-
-            m_CircleBlackImgPathTxtCtrl = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_CIRCLE_BLACK_PATH_TXT_CTRL,
-                    wxT("Black Image Path..."),
-                    wxDefaultPosition, wxDefaultSize,
-					wxTE_LEFT | wxTE_READONLY
-                );
-
-            horizontalSizer->Add(m_CircleBlackImgPathTxtCtrl.get(), 1, wxLEFT | wxRIGHT | wxEXPAND, 2);
-
-			auto bmp = wxMaterialDesignArtProvider::GetBitmap
-			(
-				wxART_TOGGLE_OFF, 
-				wxART_CLIENT_AWESOME_SOLID, 
-				wxSize(16, 16), 
-				wxColour(255, 0, 0)
-			);
-
-            m_OpenCircleBlackImgBtn = std::make_unique<wxBitmapButton>
-                (
-                    panel,
-                    GenerateReportVariables::ID_OPEN_CIRCLE_BLACK_BTN,
-                    bmp
-                );
-			m_OpenCircleBlackImgBtn->SetToolTip("Select the image (click again to clear it)");
-			m_OpenCircleBlackImgBtn->Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnOpenCircleBlackImageBtn, this);
-
-            horizontalSizer->Add(m_OpenCircleBlackImgBtn.get(), 0, wxRIGHT, 2);
-
-            staticBoxSizer->Add(horizontalSizer, 0, wxEXPAND);
-        }
-		topSizer->Add(staticBoxSizer, 0, wxEXPAND | wxLEFT | wxRIGHT, 5);
-    }
-
-
-
-    panel->SetSizerAndFit(topSizer);
-    return panel;
-}
-
-wxPanel* cGenerateReportDialog::CreateInputImagesPage(wxWindow* parent)
-{
-    wxPanel* panel = new wxPanel(parent, wxID_ANY);
-    wxBoxSizer* topSizer = new wxBoxSizer(wxVERTICAL);
-
-    {
-        auto hint = new wxStaticText
-        (
-            panel, wxID_ANY,
-            wxString::Format
-            (
-                "Select all %d images of each series at once. They are sorted by file name,\n"
-                "and that order must match the positions (start + n x step). Hover a list to see the order.",
-                MeasurementImagesCount
-            )
-        );
-        hint->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
-        topSizer->Add(hint, 0, wxALL, 8);
-    }
-
-	// Images for Calculation
-    wxStaticBox* calculatedImagesStaticBox = new wxStaticBox(panel, wxID_ANY, "Images for Calculation");
-    {
-        calculatedImagesStaticBox->SetBackgroundColour(wxColor(34, 177, 76));
-        wxStaticBoxSizer* staticBoxSizer = new wxStaticBoxSizer(calculatedImagesStaticBox, wxVERTICAL);
-        {
-            wxBoxSizer* horizontalSizer = new wxBoxSizer(wxHORIZONTAL);
-
-            m_ImagesForCalculationPaths = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_IMAGES_FOR_CALCULATION_PATHS_TXT_CTRL,
-                    wxT("Images Paths..."),
-                    wxDefaultPosition, wxDefaultSize,
-					wxTE_LEFT | wxTE_READONLY
-                );
-
-            horizontalSizer->Add(m_ImagesForCalculationPaths.get(), 1, wxLEFT | wxRIGHT | wxEXPAND, 2);
-
-			auto bmp = wxMaterialDesignArtProvider::GetBitmap
-			(
-				wxART_TOGGLE_OFF, 
-				wxART_CLIENT_AWESOME_SOLID, 
-				wxSize(16, 16), 
-				wxColour(255, 0, 0)
-			);
-
-            m_OpenImagesForCalculationBtn = std::make_unique<wxBitmapButton>
-                (
-                    panel,
-                    GenerateReportVariables::ID_OPEN_IMAGES_FOR_CALCULATION_BTN,
-                    bmp
-                );
-
-			m_OpenImagesForCalculationBtn->SetToolTip(wxString::Format("Select all %d images (click again to clear them)", MeasurementImagesCount));
-			m_OpenImagesForCalculationBtn->Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnOpenImagesForCalculationBtn, this);
-
-            horizontalSizer->Add(m_OpenImagesForCalculationBtn.get(), 0, wxRIGHT, 2);
-            staticBoxSizer->Add(horizontalSizer, 0, wxEXPAND);
-        }
-		topSizer->Add(staticBoxSizer,0, wxEXPAND | wxLEFT | wxRIGHT, 5);
-    }
-
-	topSizer->AddSpacer(5);
-
-	// Circle Images for Calculation
-    wxStaticBox* circleImagesStaticBox = new wxStaticBox(panel, wxID_ANY, "Circle Images for Calculation");
-    {
-        circleImagesStaticBox->SetBackgroundColour(wxColor(0, 162, 232));
-        wxStaticBoxSizer* staticBoxSizer = new wxStaticBoxSizer(circleImagesStaticBox, wxVERTICAL);
-        {
-            wxBoxSizer* horizontalSizer = new wxBoxSizer(wxHORIZONTAL);
-
-            m_CircleImagesForCalculationPaths = std::make_unique<wxTextCtrl>
-                (
-                    panel,
-                    GenerateReportVariables::ID_CIRCLE_IMAGES_FOR_CALCULATION_PATHS_TXT_CTRL,
-                    wxT("Circle Images Paths..."),
-                    wxDefaultPosition, wxDefaultSize,
-					wxTE_LEFT | wxTE_READONLY
-                );
-
-            horizontalSizer->Add(m_CircleImagesForCalculationPaths.get(), 1, wxLEFT | wxRIGHT | wxEXPAND, 2);
-
-			auto bmp = wxMaterialDesignArtProvider::GetBitmap
-			(
-				wxART_TOGGLE_OFF, 
-				wxART_CLIENT_AWESOME_SOLID, 
-				wxSize(16, 16), 
-				wxColour(255, 0, 0)
-			);
-
-            m_OpenCircleImagesForCalculationBtn = std::make_unique<wxBitmapButton>
-                (
-                    panel,
-                    GenerateReportVariables::ID_OPEN_CIRCLE_IMAGES_FOR_CALCULATION_BTN,
-                    bmp
-                );
-
-			m_OpenCircleImagesForCalculationBtn->SetToolTip(wxString::Format("Select all %d images (click again to clear them)", MeasurementImagesCount));
-			m_OpenCircleImagesForCalculationBtn->Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnOpenCircleImagesForCalculationBtn, this);
-
-            horizontalSizer->Add(m_OpenCircleImagesForCalculationBtn.get(), 0, wxRIGHT, 2);
-            staticBoxSizer->Add(horizontalSizer, 0, wxEXPAND);
-        }
-		topSizer->Add(staticBoxSizer,0, wxEXPAND | wxLEFT | wxRIGHT, 5);
-    }
-
-	topSizer->AddStretchSpacer();
-
-    auto xRayTestStaticBox = new wxStaticBoxSizer
-    (
-        wxVERTICAL,
-        panel,
-        "X-Ray Test (Optional)"
-    );
-
-    for (std::size_t i = 0; i < XRayImageCount; ++i)
-    {
-        CreateXRayImageControls(panel, xRayTestStaticBox, i);
-
-        if (i + 1 < XRayImageCount)
-        {
-            xRayTestStaticBox->AddSpacer(5);
-        }
-    }
-
-	topSizer->Add(xRayTestStaticBox, 0, wxEXPAND | wxLEFT | wxRIGHT, 5);
-
-    panel->SetSizerAndFit(topSizer);
-    return panel;
-}
 
 namespace
 {
-	auto MakeToggleBitmap(bool isOn) -> wxBitmap
-	{
-		return wxMaterialDesignArtProvider::GetBitmap
-		(
-			isOn ? wxART_TOGGLE_ON : wxART_TOGGLE_OFF,
-			wxART_CLIENT_AWESOME_SOLID,
-			wxSize(16, 16),
-			isOn ? wxColour(0, 200, 0) : wxColour(255, 0, 0)
-		);
-	}
+	constexpr auto DialogTitle = "Generate Report";
+	constexpr auto TiffFilter = "TIFF images (*.tif;*.tiff)|*.tif;*.tiff|All files (*.*)|*.*";
+
+	const wxColour AccentColour(0, 120, 212);
+	const wxColour DoneColour(16, 150, 72);
+	const wxColour PendingColour(150, 150, 150);
+	const wxColour WarningColour(214, 130, 0);
 
 	auto DescribeImageType(const cv::Mat& image) -> wxString
 	{
-		const auto channels = image.channels();
 		wxString depth{};
 		switch (image.depth())
 		{
@@ -966,60 +28,584 @@ namespace
 		case CV_32F: depth = "32-bit float"; break;
 		default:     depth = "unsupported"; break;
 		}
-		return channels == 1 ? depth + " greyscale" : wxString::Format("%s, %d channels", depth, channels);
+		return image.channels() == 1 ? depth + " greyscale" : wxString::Format("%s, %d channels", depth, image.channels());
 	}
 
-	constexpr auto ReportDialogTitle = "Generate Report";
-	constexpr auto TiffFilter = "TIFF images (*.tif;*.tiff)|*.tif;*.tiff|All files (*.*)|*.*";
-}
-
-auto cGenerateReportDialog::GetExpectedImageSize() const -> wxSize
-{
-	long width{}, height{};
-	m_ImgWidthTxtCtrl->GetValue().ToLong(&width);
-	m_ImgHeightTxtCtrl->GetValue().ToLong(&height);
-	if (width <= 0 || height <= 0) return {};
-	return wxSize(static_cast<int>(width), static_cast<int>(height));
-}
-
-auto cGenerateReportDialog::UpdateImageSizeFields() -> void
-{
-	// Once nothing is selected any more, images of another size may be chosen
-	if (!m_IsOriginalBlackImgToggled && !m_IsOriginalWhiteImageToggled && !m_IsCircleBlackImgToggled
-		&& !m_IsOpenImagesForCalculationToggled && !m_IsOpenCircleImagesForCalculationToggled)
+	// "optics_demagnification_1.png" -> "Demagnification 1"
+	auto PrettySchemeName(const wxString& fileName) -> wxString
 	{
-		m_ImgWidthTxtCtrl->ChangeValue("0");
-		m_ImgHeightTxtCtrl->ChangeValue("0");
+		auto name = wxFileName(fileName).GetName();
+		if (name.Lower().StartsWith("optics_")) name = name.Mid(7);
+		name.Replace("_", " ");
+		if (!name.IsEmpty()) name[0] = wxToupper(name[0]);
+		return name;
+	}
+
+	auto MakeHintText(wxWindow* parent, const wxString& text) -> wxStaticText*
+	{
+		auto hint = new wxStaticText(parent, wxID_ANY, text);
+		hint->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+		return hint;
+	}
+
+	auto MakeSectionBox(wxWindow* parent, const wxString& title) -> wxStaticBoxSizer*
+	{
+		auto box = new wxStaticBoxSizer(wxVERTICAL, parent, title);
+		auto font = box->GetStaticBox()->GetFont();
+		font.MakeBold();
+		box->GetStaticBox()->SetFont(font);
+		return box;
+	}
+
+	auto OpenReportDialogConfig() -> std::unique_ptr<wxFileConfig>
+	{
+		// Next to MMCam.ini (the working directory), so it moves with the installation
+		const auto path = wxFileName(wxGetCwd(), "GenerateReport.ini").GetFullPath();
+		return std::make_unique<wxFileConfig>(wxEmptyString, wxEmptyString, path, wxEmptyString, wxCONFIG_USE_LOCAL_FILE);
 	}
 }
 
-auto cGenerateReportDialog::PickReferenceImage
+cGenerateReportDialog::cGenerateReportDialog
 (
-	wxTextCtrl* pathCtrl,
-	wxBitmapButton* button,
-	bool& isSet,
-	wxString& storedPath,
-	const wxString& placeholder,
-	const wxString& dialogTitle,
-	const wxString& debugPath
-) -> void
+	wxWindow* parent,
+	GenerateReportVariables::InputParameters inputParameters
+)
+	: m_InputParameters(std::move(inputParameters))
 {
-	if (isSet)
+	Create(parent, wxID_ANY, DialogTitle, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+
+	CreateButtons(wxOK | wxCANCEL);
+	Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnExitButtonClicked, this);
+
+	// Images slots
+	m_FocusBlack.name = "Black (dark) image";
+	m_FocusBlack.dialogTitle = "Select the black (dark) image of the focus series";
+	m_FocusBlack.debugPath = "D:\\Data_RIGAKU\\2025\\VM\\Data\\tmavy.tif";
+
+	m_FocusWhite.name = "White (flat) image";
+	m_FocusWhite.dialogTitle = "Select the white (flat) image of the focus series";
+	m_FocusWhite.debugPath = "D:\\Data_RIGAKU\\2025\\VM\\Data\\svetly.tif";
+
+	m_CircleBlack.name = "Black (dark) image";
+	m_CircleBlack.dialogTitle = "Select the black (dark) image of the circle series";
+	m_CircleBlack.debugPath = "D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\tmavy.tif";
+
+	m_FocusSeries.name = "Focus series";
+	m_FocusSeries.dialogTitle = "Select the focus series images";
+	m_FocusSeries.showPositions = true;
+
+	m_CircleSeries.name = "Circle series";
+	m_CircleSeries.dialogTitle = "Select the circle series images";
+
+#ifdef _DEBUG
+	for (const auto* name :
+		{
+			"img_01_11H_15M_09S_8000us_1A_11_280_2A_0_000.tif", "img_02_11H_15M_09S_8000us_1A_11_305_2A_0_000.tif",
+			"img_03_11H_15M_09S_8000us_1A_11_330_2A_0_000.tif", "img_04_11H_15M_09S_8000us_1A_11_355_2A_0_000.tif",
+			"img_05_11H_15M_09S_8000us_1A_11_380_2A_0_000.tif", "img_06_11H_15M_09S_8000us_1A_11_405_2A_0_000.tif",
+			"img_07_11H_15M_09S_8000us_1A_11_430_2A_0_000.tif", "img_08_11H_15M_09S_8000us_1A_11_455_2A_0_000.tif",
+			"img_09_11H_15M_09S_8000us_1A_11_480_2A_0_000.tif", "img_10_11H_15M_09S_8000us_1A_11_505_2A_0_000.tif",
+			"img_11_11H_15M_09S_8000us_1A_11_530_2A_0_000.tif", "img_12_11H_15M_09S_8000us_1A_11_555_2A_0_000.tif",
+			"img_13_11H_15M_09S_8000us_1A_11_580_2A_0_000.tif"
+		})
+		m_FocusSeries.debugPaths.Add(wxString("D:\\Data_RIGAKU\\2025\\VM\\Data\\") + name);
+
+	for (const auto* name :
+		{
+			"img_01_09H_48M_52S_150000us_1A_8_910_2A_0_000.tif", "img_02_09H_48M_52S_150000us_1A_9_410_2A_0_000.tif",
+			"img_03_09H_48M_52S_150000us_1A_9_910_2A_0_000.tif", "img_04_09H_48M_52S_150000us_1A_10_410_2A_0_000.tif",
+			"img_05_09H_48M_52S_150000us_1A_10_910_2A_0_000.tif", "img_06_09H_48M_52S_150000us_1A_11_410_2A_0_000.tif",
+			"img_07_09H_48M_52S_150000us_1A_11_910_2A_0_000.tif", "img_08_09H_48M_52S_150000us_1A_12_410_2A_0_000.tif",
+			"img_09_09H_48M_52S_150000us_1A_12_910_2A_0_000.tif", "img_10_09H_48M_52S_150000us_1A_13_410_2A_0_000.tif",
+			"img_11_09H_48M_52S_150000us_1A_13_910_2A_0_000.tif", "img_12_09H_48M_52S_150000us_1A_14_410_2A_0_000.tif",
+			"img_13_09H_48M_52S_150000us_1A_14_910_2A_0_000.tif"
+		})
+		m_CircleSeries.debugPaths.Add(wxString("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\") + name);
+#endif // _DEBUG
+
+	// Tab images
+	auto notebook = GetBookCtrl();
 	{
-		storedPath.clear();
-		pathCtrl->ChangeValue(placeholder);
-		pathCtrl->UnsetToolTip();
-		button->SetBitmap(MakeToggleBitmap(false));
-		isSet = false;
-		UpdateImageSizeFields();
+		const auto size = FromDIP(wxSize(16, 16));
+		auto imageList = new wxImageList(size.GetWidth(), size.GetHeight(), true);
+		m_ImgDetails = imageList->Add(Icon(wxART_DESCRIPTION, AccentColour));
+		m_ImgReference = imageList->Add(Icon(wxART_FLIP_TO_BACK, AccentColour));
+		m_ImgMeasurement = imageList->Add(Icon(wxART_PHOTO_LIBRARY, AccentColour));
+		m_ImgXRay = imageList->Add(Icon(wxART_SCIENCE, AccentColour));
+		m_ImgComplete = imageList->Add(Icon(wxART_CHECK_CIRCLE, DoneColour));
+		notebook->AssignImageList(imageList);
+	}
+
+	notebook->AddPage(CreateDetailsPage(notebook), "Details", true, m_ImgDetails);
+	notebook->AddPage(CreateReferencePage(notebook), "Reference images", false, m_ImgReference);
+	notebook->AddPage(CreateMeasurementPage(notebook), "Measurement images", false, m_ImgMeasurement);
+	notebook->AddPage(CreateXRayPage(notebook), "X-Ray test (optional)", false, m_ImgXRay);
+
+	CreateStatusBar();
+
+	if (auto* button = wxDynamicCast(FindWindow(wxID_OK), wxButton))
+	{
+		button->SetLabel("&Generate...");
+		button->SetToolTip("Check the inputs, then choose where to save the PDF report");
+	}
+
+	LoadRememberedValues();
+
+	m_StartPositionTxtCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent& e) { UpdatePositionsSummary(); e.Skip(); });
+	m_StepTxtCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent& e) { UpdatePositionsSummary(); e.Skip(); });
+	m_OpticsSchemeChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { UpdateOpticsSchemePreview(); });
+
+	UpdatePositionsSummary();
+	UpdateOpticsSchemePreview();
+	for (auto* slot : { &m_FocusBlack, &m_FocusWhite, &m_CircleBlack }) UpdateImageSlot(*slot);
+	for (auto* slot : { &m_FocusSeries, &m_CircleSeries }) UpdateSeriesSlot(*slot);
+	for (auto& slot : m_XRay) slot.clear->Disable(), slot.caption->Disable();
+	UpdateImageSizeText();
+	UpdateStatus();
+
+	LayoutDialog();
+	SetMinSize(GetSize());
+	CentreOnParent();
+}
+
+auto cGenerateReportDialog::Icon(const wxString& id, const wxColour& colour, int size) const -> wxBitmap
+{
+	return wxMaterialDesignArtProvider::GetBitmap(id, wxART_CLIENT_MATERIAL_ROUND, FromDIP(wxSize(size, size)), colour);
+}
+
+/* ------------------------------------------------------------------ Pages */
+
+auto cGenerateReportDialog::AddField(wxWindow* parent, wxSizer* grid, const wxString& label, wxWindow* control, const wxString& unit) -> void
+{
+	grid->Add(new wxStaticText(parent, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT);
+
+	if (unit.IsEmpty())
+	{
+		grid->Add(control, 1, wxEXPAND);
 		return;
 	}
 
+	auto row = new wxBoxSizer(wxHORIZONTAL);
+	row->Add(control, 1, wxALIGN_CENTER_VERTICAL);
+	auto unitText = new wxStaticText(parent, wxID_ANY, unit);
+	unitText->SetMinSize(FromDIP(wxSize(28, -1)));
+	row->Add(unitText, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
+	grid->Add(row, 1, wxEXPAND);
+}
+
+auto cGenerateReportDialog::CreateHint(wxWindow* parent, const wxString& text) -> wxSizer*
+{
+	auto row = new wxBoxSizer(wxHORIZONTAL);
+	row->Add(new wxStaticBitmap(parent, wxID_ANY, Icon(wxART_INFO, AccentColour)), 0, wxRIGHT | wxALIGN_TOP, FromDIP(8));
+	row->Add(MakeHintText(parent, text), 1, wxALIGN_CENTER_VERTICAL);
+	return row;
+}
+
+auto cGenerateReportDialog::CreateDetailsPage(wxWindow* parent) -> wxPanel*
+{
+	auto panel = new wxPanel(parent, wxID_ANY);
+	auto top = new wxBoxSizer(wxVERTICAL);
+	const auto gap = FromDIP(8);
+	const auto fieldWidth = FromDIP(wxSize(220, -1));
+
+	auto makeGrid = []()
+		{
+			auto grid = new wxFlexGridSizer(2, wxSize(12, 8));
+			grid->AddGrowableCol(1, 1);
+			return grid;
+		};
+	auto makeText = [&](const wxString& value, const wxString& tooltip)
+		{
+			auto text = new wxTextCtrl(panel, wxID_ANY, value, wxDefaultPosition, fieldWidth);
+			text->SetToolTip(tooltip);
+			return text;
+		};
+
+	// Report
+	{
+		auto box = MakeSectionBox(panel, "Report");
+		auto grid = makeGrid();
+		m_ReportNameTxtCtrl = makeText("TEST REPORT", "Title on the first page of the report");
+		m_AuthorTxtCtrl = makeText("Veronika Marsikova", "Who made the measurement");
+		m_CustomerTxtCtrl = makeText("BRU", "Customer the optic is for");
+		AddField(panel, grid, "Report name:", m_ReportNameTxtCtrl);
+		AddField(panel, grid, "Author:", m_AuthorTxtCtrl);
+		AddField(panel, grid, "Customer:", m_CustomerTxtCtrl);
+		box->Add(grid, 0, wxEXPAND | wxALL, gap);
+		top->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
+	}
+
+	// Optics, with a preview of the scheme
+	{
+		auto box = MakeSectionBox(panel, "Optics");
+		auto row = new wxBoxSizer(wxHORIZONTAL);
+		auto grid = makeGrid();
+
+		m_OpticsProductNumberTxtCtrl = makeText("037-066", "Product number of the optic");
+		m_OpticsSerialNumberTxtCtrl = makeText("037", "Serial number of the optic");
+		m_OpticsTypeTxtCtrl = makeText("C0-06-19", "Optics type");
+
+		{
+			wxDir dir(m_ReportGeneratorPath);
+			wxString fileName{};
+			bool more = dir.IsOpened() && dir.GetFirst(&fileName, "*.png", wxDIR_FILES);
+			while (more)
+			{
+				if (!fileName.IsSameAs("logo.png", false)) m_OpticsSchemeFiles.Add(fileName);
+				more = dir.GetNext(&fileName);
+			}
+			m_OpticsSchemeFiles.Sort();
+		}
+		wxArrayString schemeNames{};
+		for (const auto& file : m_OpticsSchemeFiles) schemeNames.Add(PrettySchemeName(file));
+
+		m_OpticsSchemeChoice = new wxChoice(panel, wxID_ANY, wxDefaultPosition, fieldWidth, schemeNames);
+		m_OpticsSchemeChoice->SetToolTip("Picture of the optics set-up shown in the report");
+		if (!schemeNames.IsEmpty()) m_OpticsSchemeChoice->SetSelection(0);
+
+		AddField(panel, grid, "Product number:", m_OpticsProductNumberTxtCtrl);
+		AddField(panel, grid, "Serial number:", m_OpticsSerialNumberTxtCtrl);
+		AddField(panel, grid, "Optics type:", m_OpticsTypeTxtCtrl);
+		AddField(panel, grid, "Optics scheme:", m_OpticsSchemeChoice);
+
+		row->Add(grid, 1, wxALIGN_CENTER_VERTICAL);
+
+		m_OpticsSchemePreview = new wxStaticBitmap(panel, wxID_ANY, wxNullBitmap, wxDefaultPosition, FromDIP(wxSize(200, 110)));
+		row->Add(m_OpticsSchemePreview, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, FromDIP(16));
+
+		box->Add(row, 0, wxEXPAND | wxALL, gap);
+		top->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
+	}
+
+	// Scan
+	{
+		auto box = MakeSectionBox(panel, "Scan");
+		auto grid = new wxFlexGridSizer(4, wxSize(12, 8));
+		grid->AddGrowableCol(1, 1);
+		grid->AddGrowableCol(3, 1);
+
+		auto makeNumber = [&](const wxString& value, const wxValidator& validator, const wxString& tooltip)
+			{
+				auto text = new wxTextCtrl(panel, wxID_ANY, value, wxDefaultPosition, FromDIP(wxSize(90, -1)), wxTE_RIGHT, validator);
+				text->SetToolTip(tooltip);
+				return text;
+			};
+
+		wxFloatingPointValidator<double> startValidator(3, nullptr);
+		wxFloatingPointValidator<double> stepValidator(3, nullptr);
+		wxIntegerValidator<unsigned int> exposureValidator(nullptr);
+		exposureValidator.SetMin(1);
+
+		m_StartPositionTxtCtrl = makeNumber("22.500", startValidator, "Position of the first focus image");
+		m_StepTxtCtrl = makeNumber("0.025", stepValidator, "Distance between two focus images");
+		m_FocusExposureTxtCtrl = makeNumber("8", exposureValidator, "Exposure of the focus images");
+		m_CircleExposureTxtCtrl = makeNumber("150", exposureValidator, "Exposure of the circle images");
+
+		AddField(panel, grid, "Start position:", m_StartPositionTxtCtrl, "mm");
+		AddField(panel, grid, "Focus exposure:", m_FocusExposureTxtCtrl, "ms");
+		AddField(panel, grid, "Step:", m_StepTxtCtrl, "mm");
+		AddField(panel, grid, "Circle exposure:", m_CircleExposureTxtCtrl, "ms");
+
+		box->Add(grid, 0, wxEXPAND | wxALL, gap);
+
+		auto summaryRow = new wxBoxSizer(wxHORIZONTAL);
+		summaryRow->Add(new wxStaticBitmap(panel, wxID_ANY, Icon(wxART_INFO, AccentColour)), 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
+		m_PositionsSummaryText = MakeHintText(panel, wxEmptyString);
+		summaryRow->Add(m_PositionsSummaryText, 1, wxALIGN_CENTER_VERTICAL);
+		box->Add(summaryRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+		top->Add(box, 0, wxEXPAND | wxALL, gap);
+	}
+
+	panel->SetSizerAndFit(top);
+	return panel;
+}
+
+auto cGenerateReportDialog::CreateImageRow(wxWindow* parent, wxFlexGridSizer* grid, ImageSlot& slot) -> void
+{
+	slot.status = new wxStaticBitmap(parent, wxID_ANY, Icon(wxART_RADIO_BUTTON_UNCHECKED, PendingColour));
+	slot.pathCtrl = new wxTextCtrl(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(320, -1)), wxTE_READONLY);
+	slot.pathCtrl->SetHint("Not selected");
+
+	slot.browse = new wxButton(parent, wxID_ANY, "Browse...");
+	slot.browse->SetBitmap(Icon(wxART_FOLDER_OPEN, AccentColour));
+	slot.browse->SetToolTip(slot.dialogTitle);
+	slot.browse->Bind(wxEVT_BUTTON, [this, &slot](wxCommandEvent&) { PickImage(slot); });
+
+	slot.clear = new wxBitmapButton(parent, wxID_ANY, Icon(wxART_CLOSE, PendingColour));
+	slot.clear->SetToolTip("Clear");
+	slot.clear->Bind(wxEVT_BUTTON, [this, &slot](wxCommandEvent&) { ClearImage(slot); });
+
+	grid->Add(slot.status, 0, wxALIGN_CENTER_VERTICAL);
+	grid->Add(new wxStaticText(parent, wxID_ANY, slot.name), 0, wxALIGN_CENTER_VERTICAL);
+	grid->Add(slot.pathCtrl, 1, wxEXPAND | wxALIGN_CENTER_VERTICAL);
+	grid->Add(slot.browse, 0, wxALIGN_CENTER_VERTICAL);
+	grid->Add(slot.clear, 0, wxALIGN_CENTER_VERTICAL);
+}
+
+auto cGenerateReportDialog::CreateReferencePage(wxWindow* parent) -> wxPanel*
+{
+	auto panel = new wxPanel(parent, wxID_ANY);
+	auto top = new wxBoxSizer(wxVERTICAL);
+	const auto gap = FromDIP(8);
+
+	top->Add
+	(
+		CreateHint
+		(
+			panel,
+			"16-bit greyscale TIFF images, the same size as the measurement images.\n"
+			"The focus series is corrected with its black and white images, the circle series with its black image."
+		),
+		0, wxEXPAND | wxALL, gap
+	);
+
+	auto makeGrid = [this]()
+		{
+			auto grid = new wxFlexGridSizer(5, FromDIP(wxSize(8, 8)));
+			grid->AddGrowableCol(2, 1);
+			return grid;
+		};
+
+	{
+		auto box = MakeSectionBox(panel, "Focus series");
+		auto grid = makeGrid();
+		CreateImageRow(panel, grid, m_FocusBlack);
+		CreateImageRow(panel, grid, m_FocusWhite);
+		box->Add(grid, 0, wxEXPAND | wxALL, gap);
+		top->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+	}
+
+	{
+		auto box = MakeSectionBox(panel, "Circle series");
+		auto grid = makeGrid();
+		CreateImageRow(panel, grid, m_CircleBlack);
+		box->Add(grid, 0, wxEXPAND | wxALL, gap);
+		top->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+	}
+
+	m_ImageSizeText = MakeHintText(panel, wxEmptyString);
+	top->Add(m_ImageSizeText, 0, wxLEFT | wxRIGHT, gap + FromDIP(4));
+
+	panel->SetSizerAndFit(top);
+	return panel;
+}
+
+auto cGenerateReportDialog::CreateSeriesColumn(wxWindow* parent, SeriesSlot& slot) -> wxSizer*
+{
+	auto box = MakeSectionBox(parent, wxString::Format("%s (%d images)", slot.name, MeasurementImagesCount));
+	const auto gap = FromDIP(8);
+
+	auto header = new wxBoxSizer(wxHORIZONTAL);
+	slot.status = new wxStaticBitmap(parent, wxID_ANY, Icon(wxART_RADIO_BUTTON_UNCHECKED, PendingColour));
+	slot.summary = new wxStaticText(parent, wxID_ANY, "Not selected");
+
+	slot.browse = new wxButton(parent, wxID_ANY, "Browse...");
+	slot.browse->SetBitmap(Icon(wxART_FOLDER_OPEN, AccentColour));
+	slot.browse->SetToolTip(wxString::Format("%s: select all %d at once", slot.dialogTitle, MeasurementImagesCount));
+	slot.browse->Bind(wxEVT_BUTTON, [this, &slot](wxCommandEvent&) { PickSeries(slot); });
+
+	slot.clear = new wxBitmapButton(parent, wxID_ANY, Icon(wxART_CLOSE, PendingColour));
+	slot.clear->SetToolTip("Clear");
+	slot.clear->Bind(wxEVT_BUTTON, [this, &slot](wxCommandEvent&) { ClearSeries(slot); });
+
+	header->Add(slot.status, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
+	header->Add(slot.summary, 1, wxALIGN_CENTER_VERTICAL);
+	header->Add(slot.browse, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
+	header->Add(slot.clear, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, FromDIP(4));
+	box->Add(header, 0, wxEXPAND | wxALL, gap);
+
+	slot.list = new wxListCtrl
+	(
+		parent, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(330, 260)),
+		wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES
+	);
+	slot.list->InsertColumn(0, "#", wxLIST_FORMAT_RIGHT, FromDIP(30));
+	if (slot.showPositions)
+	{
+		slot.list->InsertColumn(1, "Position [mm]", wxLIST_FORMAT_RIGHT, FromDIP(90));
+		slot.list->InsertColumn(2, "File", wxLIST_FORMAT_LEFT, FromDIP(190));
+	}
+	else
+	{
+		slot.list->InsertColumn(1, "File", wxLIST_FORMAT_LEFT, FromDIP(280));
+	}
+	box->Add(slot.list, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+	return box;
+}
+
+auto cGenerateReportDialog::CreateMeasurementPage(wxWindow* parent) -> wxPanel*
+{
+	auto panel = new wxPanel(parent, wxID_ANY);
+	auto top = new wxBoxSizer(wxVERTICAL);
+	const auto gap = FromDIP(8);
+
+	top->Add
+	(
+		CreateHint
+		(
+			panel,
+			wxString::Format
+			(
+				"Select all %d images of a series at once (click the first file, then Shift+click the last).\n"
+				"They are sorted by file name; check that the order below matches the positions.",
+				MeasurementImagesCount
+			)
+		),
+		0, wxEXPAND | wxALL, gap
+	);
+
+	auto columns = new wxBoxSizer(wxHORIZONTAL);
+	columns->Add(CreateSeriesColumn(panel, m_FocusSeries), 1, wxEXPAND | wxRIGHT, gap / 2);
+	columns->Add(CreateSeriesColumn(panel, m_CircleSeries), 1, wxEXPAND | wxLEFT, gap / 2);
+	top->Add(columns, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+	panel->SetSizerAndFit(top);
+	return panel;
+}
+
+auto cGenerateReportDialog::CreateXRayPage(wxWindow* parent) -> wxPanel*
+{
+	auto panel = new wxPanel(parent, wxID_ANY);
+	auto top = new wxBoxSizer(wxVERTICAL);
+	const auto gap = FromDIP(8);
+
+	top->Add
+	(
+		CreateHint(panel, "Optional pictures (PNG or JPEG) added at the end of the report, in an \"X-Ray Test\" section, with their captions."),
+		0, wxEXPAND | wxALL, gap
+	);
+
+	auto box = MakeSectionBox(panel, "Pictures");
+	auto grid = new wxFlexGridSizer(5, FromDIP(wxSize(8, 8)));
+	grid->AddGrowableCol(1, 1);
+	grid->AddGrowableCol(4, 1);
+
+	for (auto* heading : { "", "Picture", "", "", "Caption" })
+	{
+		auto text = new wxStaticText(panel, wxID_ANY, heading);
+		text->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+		grid->Add(text, 0, wxALIGN_BOTTOM);
+	}
+
+	for (std::size_t i = 0; i < XRayImageCount; ++i)
+	{
+		auto& slot = m_XRay[i];
+
+		slot.pathCtrl = new wxTextCtrl(panel, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(220, -1)), wxTE_READONLY);
+		slot.pathCtrl->SetHint("No picture");
+
+		slot.browse = new wxButton(panel, wxID_ANY, "Browse...");
+		slot.browse->SetBitmap(Icon(wxART_FOLDER_OPEN, AccentColour));
+		slot.browse->Bind(wxEVT_BUTTON, [this, i](wxCommandEvent&) { PickXRayImage(m_XRay[i], i); });
+
+		slot.clear = new wxBitmapButton(panel, wxID_ANY, Icon(wxART_CLOSE, PendingColour));
+		slot.clear->SetToolTip("Remove this picture");
+		slot.clear->Bind(wxEVT_BUTTON, [this, i](wxCommandEvent&) { ClearXRayImage(m_XRay[i]); });
+
+		const auto defaultCaption = i < m_InputParameters.xRayImagesDefaultCaption.GetCount()
+			? m_InputParameters.xRayImagesDefaultCaption[i]
+			: wxString::Format("X-Ray image %zu", i + 1);
+		slot.caption = new wxTextCtrl(panel, wxID_ANY, defaultCaption, wxDefaultPosition, FromDIP(wxSize(220, -1)));
+
+		grid->Add(new wxStaticText(panel, wxID_ANY, wxString::Format("%zu.", i + 1)), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT);
+		grid->Add(slot.pathCtrl, 1, wxEXPAND | wxALIGN_CENTER_VERTICAL);
+		grid->Add(slot.browse, 0, wxALIGN_CENTER_VERTICAL);
+		grid->Add(slot.clear, 0, wxALIGN_CENTER_VERTICAL);
+		grid->Add(slot.caption, 1, wxEXPAND | wxALIGN_CENTER_VERTICAL);
+	}
+
+	box->Add(grid, 0, wxEXPAND | wxALL, gap);
+	top->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+	panel->SetSizerAndFit(top);
+	return panel;
+}
+
+auto cGenerateReportDialog::CreateStatusBar() -> void
+{
+	// Between the tabs and the buttons: what is still missing, or that all is ready
+	auto row = new wxBoxSizer(wxHORIZONTAL);
+	m_StatusIcon = new wxStaticBitmap(this, wxID_ANY, Icon(wxART_ERROR_OUTLINE, WarningColour));
+	m_StatusText = new wxStaticText(this, wxID_ANY, wxEmptyString);
+	row->Add(m_StatusIcon, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
+	row->Add(m_StatusText, 1, wxALIGN_CENTER_VERTICAL);
+
+	auto inner = GetInnerSizer();
+	const auto index = inner->GetItemCount() > 0 ? inner->GetItemCount() - 1 : 0; // before the buttons
+	inner->Insert(index, row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(10));
+}
+
+/* ---------------------------------------------------------------- Getters */
+
+auto cGenerateReportDialog::GetOpticsSchemePath() const -> wxString
+{
+	const auto selection = m_OpticsSchemeChoice->GetSelection();
+	if (selection == wxNOT_FOUND || selection >= static_cast<int>(m_OpticsSchemeFiles.GetCount())) return {};
+	return wxFileName(m_ReportGeneratorPath, m_OpticsSchemeFiles[selection]).GetFullPath();
+}
+
+auto cGenerateReportDialog::GetReportParameters() const -> GenerateReportVariables::ReportParameters
+{
+	GenerateReportVariables::ReportParameters parameters{};
+
+	parameters.serialNumber = m_OpticsSerialNumberTxtCtrl->GetValue().Strip(wxString::both);
+	parameters.opticsProductNumber = m_OpticsProductNumberTxtCtrl->GetValue().Strip(wxString::both);
+	parameters.opticsType = m_OpticsTypeTxtCtrl->GetValue().Strip(wxString::both);
+	parameters.author = m_AuthorTxtCtrl->GetValue().Strip(wxString::both);
+	parameters.customer = m_CustomerTxtCtrl->GetValue().Strip(wxString::both);
+	parameters.reportName = m_ReportNameTxtCtrl->GetValue().Strip(wxString::both);
+	parameters.xRayImagesCaption = GetXRayImagesCaptions();
+
+	m_StartPositionTxtCtrl->GetValue().ToDouble(&parameters.start);
+	m_StepTxtCtrl->GetValue().ToDouble(&parameters.step);
+
+	long value{};
+	if (m_FocusExposureTxtCtrl->GetValue().ToLong(&value)) parameters.focusExposure = static_cast<int>(value);
+	if (m_CircleExposureTxtCtrl->GetValue().ToLong(&value)) parameters.circleExposure = static_cast<int>(value);
+
+	return parameters;
+}
+
+auto cGenerateReportDialog::GetXRayImagesPaths() const -> wxArrayString
+{
+	wxArrayString paths{};
+	for (const auto& slot : m_XRay)
+		if (!slot.path.IsEmpty()) paths.Add(slot.path);
+	return paths;
+}
+
+auto cGenerateReportDialog::GetXRayImagesCaptions() const -> wxArrayString
+{
+	wxArrayString captions{};
+	for (const auto& slot : m_XRay)
+		if (!slot.path.IsEmpty()) captions.Add(slot.caption->GetValue());
+	return captions;
+}
+
+/* --------------------------------------------------------------- Pickers */
+
+auto cGenerateReportDialog::GetExpectedImageSize() const -> wxSize
+{
+	return m_ImageSize;
+}
+
+auto cGenerateReportDialog::ResetImageSizeIfEmpty() -> void
+{
+	// Once nothing is selected any more, images of another size may be chosen
+	if (!m_FocusBlack.IsSet() && !m_FocusWhite.IsSet() && !m_CircleBlack.IsSet() && !m_FocusSeries.IsSet() && !m_CircleSeries.IsSet())
+		m_ImageSize = wxSize();
+	UpdateImageSizeText();
+}
+
+auto cGenerateReportDialog::PickImage(ImageSlot& slot) -> void
+{
 	wxString path{};
 #ifdef _DEBUG
-	path = debugPath;
+	path = slot.debugPath;
 #else
-	wxFileDialog dlg(this, dialogTitle, m_LastDirectory, wxEmptyString, TiffFilter, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+	wxFileDialog dlg(this, slot.dialogTitle, m_LastDirectory, wxEmptyString, TiffFilter, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
 	if (dlg.ShowModal() != wxID_OK) return;
 	path = dlg.GetPath();
 #endif // _DEBUG
@@ -1034,25 +620,21 @@ auto cGenerateReportDialog::PickReferenceImage
 
 	if (image.empty())
 	{
-		wxMessageBox
-		(
-			"The image could not be read:\n" + path + "\n\nPlease select a TIFF image saved by MMCam.",
-			ReportDialogTitle, wxICON_ERROR | wxOK, this
-		);
+		wxMessageBox("The image could not be read:\n" + path + "\n\nPlease select a TIFF image saved by MMCam.", DialogTitle, wxICON_ERROR | wxOK, this);
 		return;
 	}
 
 	if (image.type() != CV_16UC1)
 	{
-		wxMessageBox
-		(
-			"The image is " + DescribeImageType(image) + ", but the report needs 16-bit greyscale images:\n" + path,
-			ReportDialogTitle, wxICON_ERROR | wxOK, this
-		);
+		wxMessageBox("The image is " + DescribeImageType(image) + ", but the report needs 16-bit greyscale images:\n" + path, DialogTitle, wxICON_ERROR | wxOK, this);
 		return;
 	}
 
-	const auto expected = GetExpectedImageSize();
+	// Replacing the only selected image may change the size
+	const auto replacingOnlyImage = slot.IsSet() &&
+		static_cast<int>(m_FocusBlack.IsSet()) + m_FocusWhite.IsSet() + m_CircleBlack.IsSet() + m_FocusSeries.IsSet() + m_CircleSeries.IsSet() == 1;
+	const auto expected = replacingOnlyImage ? wxSize() : GetExpectedImageSize();
+
 	if (expected != wxSize() && (image.cols != expected.GetWidth() || image.rows != expected.GetHeight()))
 	{
 		wxMessageBox
@@ -1063,55 +645,36 @@ auto cGenerateReportDialog::PickReferenceImage
 				"All images of one report must have the same size.",
 				image.cols, image.rows, expected.GetWidth(), expected.GetHeight(), path
 			),
-			ReportDialogTitle, wxICON_ERROR | wxOK, this
+			DialogTitle, wxICON_ERROR | wxOK, this
 		);
 		return;
 	}
 
-	if (expected == wxSize())
-	{
-		m_ImgWidthTxtCtrl->ChangeValue(wxString::Format("%i", image.cols));
-		m_ImgHeightTxtCtrl->ChangeValue(wxString::Format("%i", image.rows));
-	}
-
-	storedPath = path;
-	pathCtrl->ChangeValue(path);
-	pathCtrl->SetInsertionPointEnd(); // show the file name, not the drive
-	pathCtrl->SetToolTip(path);
-	button->SetBitmap(MakeToggleBitmap(true));
-	isSet = true;
+	m_ImageSize = wxSize(image.cols, image.rows);
+	slot.path = path;
+	UpdateImageSlot(slot);
+	UpdateImageSizeText();
+	UpdateStatus();
 }
 
-auto cGenerateReportDialog::PickMeasurementImages
-(
-	wxTextCtrl* pathsCtrl,
-	wxBitmapButton* button,
-	bool& isSet,
-	wxArrayString& storedPaths,
-	const wxString& placeholder,
-	const wxString& dialogTitle,
-	const wxArrayString& debugPaths
-) -> void
+auto cGenerateReportDialog::ClearImage(ImageSlot& slot) -> void
 {
-	if (isSet)
-	{
-		storedPaths.Clear();
-		pathsCtrl->ChangeValue(placeholder);
-		pathsCtrl->UnsetToolTip();
-		button->SetBitmap(MakeToggleBitmap(false));
-		isSet = false;
-		UpdateImageSizeFields();
-		return;
-	}
+	slot.path.clear();
+	UpdateImageSlot(slot);
+	ResetImageSizeIfEmpty();
+	UpdateStatus();
+}
 
+auto cGenerateReportDialog::PickSeries(SeriesSlot& slot) -> void
+{
 	wxArrayString filePaths{};
 #ifdef _DEBUG
-	filePaths = debugPaths;
+	filePaths = slot.debugPaths;
 #else
 	wxFileDialog dlg
 	(
 		this,
-		wxString::Format("%s (select all %d images)", dialogTitle, MeasurementImagesCount),
+		wxString::Format("%s (select all %d)", slot.dialogTitle, MeasurementImagesCount),
 		m_LastDirectory,
 		wxEmptyString,
 		TiffFilter,
@@ -1132,7 +695,7 @@ auto cGenerateReportDialog::PickMeasurementImages
 				"Tip: click the first file, then Shift+click the last one.",
 				filePaths.GetCount(), MeasurementImagesCount
 			),
-			ReportDialogTitle, wxICON_WARNING | wxOK, this
+			DialogTitle, wxICON_WARNING | wxOK, this
 		);
 	}
 #endif // _DEBUG
@@ -1145,7 +708,9 @@ auto cGenerateReportDialog::PickMeasurementImages
 	m_LastDirectory = wxFileName(filePaths[0]).GetPath();
 
 	// Check every image now, rather than after the user has waited for the report
-	auto expected = GetExpectedImageSize();
+	const auto onlyThisSet = slot.IsSet() &&
+		static_cast<int>(m_FocusBlack.IsSet()) + m_FocusWhite.IsSet() + m_CircleBlack.IsSet() + m_FocusSeries.IsSet() + m_CircleSeries.IsSet() == 1;
+	auto expected = onlyThisSet ? wxSize() : GetExpectedImageSize();
 	wxString problems{};
 	{
 		wxBusyCursor busy;
@@ -1167,240 +732,116 @@ auto cGenerateReportDialog::PickMeasurementImages
 
 	if (!problems.IsEmpty())
 	{
-		wxMessageBox
-		(
-			"These images cannot be used for the report:\n\n" + problems,
-			ReportDialogTitle, wxICON_ERROR | wxOK, this
-		);
+		wxMessageBox("These images cannot be used for the report:\n\n" + problems, DialogTitle, wxICON_ERROR | wxOK, this);
 		return;
 	}
 
-	if (GetExpectedImageSize() == wxSize())
+	m_ImageSize = expected;
+	slot.paths = filePaths;
+	UpdateSeriesSlot(slot);
+	UpdateImageSizeText();
+	UpdateStatus();
+}
+
+auto cGenerateReportDialog::ClearSeries(SeriesSlot& slot) -> void
+{
+	slot.paths.Clear();
+	UpdateSeriesSlot(slot);
+	ResetImageSizeIfEmpty();
+	UpdateStatus();
+}
+
+auto cGenerateReportDialog::PickXRayImage(XRaySlot& slot, std::size_t index) -> void
+{
+	wxString filePath{};
+#ifdef _DEBUG
+	static const std::array<wxString, XRayImageCount> DebugXRayImagePaths =
 	{
-		m_ImgWidthTxtCtrl->ChangeValue(wxString::Format("%i", expected.GetWidth()));
-		m_ImgHeightTxtCtrl->ChangeValue(wxString::Format("%i", expected.GetHeight()));
-	}
-
-	storedPaths = filePaths;
-
-	wxString tooltip{};
-	for (size_t i = 0; i < filePaths.GetCount(); ++i)
-		tooltip << wxString::Format("%2zu. ", i + 1) << wxFileName(filePaths[i]).GetFullName() << "\n";
-	tooltip.RemoveLast();
-
-	pathsCtrl->ChangeValue
-	(
-		wxString::Format
-		(
-			"%zu images: %s ... %s",
-			filePaths.GetCount(),
-			wxFileName(filePaths.front()).GetFullName(),
-			wxFileName(filePaths.back()).GetFullName()
-		)
-	);
-	pathsCtrl->SetToolTip(tooltip);
-	button->SetBitmap(MakeToggleBitmap(true));
-	isSet = true;
-}
-
-auto cGenerateReportDialog::OnOpenOriginalBlackImageBtn(wxCommandEvent& WXUNUSED(evt)) -> void
-{
-	PickReferenceImage
-	(
-		m_OriginalBlackImgPathTxtCtrl.get(), m_OpenOriginalBlackImgBtn.get(),
-		m_IsOriginalBlackImgToggled, m_OriginalBlackImagePath,
-		"Black Image Path...", "Select the black (dark) image for the focus series",
-		"D:\\Data_RIGAKU\\2025\\VM\\Data\\tmavy.tif"
-	);
-}
-
-auto cGenerateReportDialog::OnOpenOriginalWhiteImageBtn(wxCommandEvent& WXUNUSED(evt)) -> void
-{
-	PickReferenceImage
-	(
-		m_OriginalWhiteImgPathTxtCtrl.get(), m_OpenOriginalWhiteImgBtn.get(),
-		m_IsOriginalWhiteImageToggled, m_OriginalWhiteImagePath,
-		"White Image Path...", "Select the white (flat) image for the focus series",
-		"D:\\Data_RIGAKU\\2025\\VM\\Data\\svetly.tif"
-	);
-}
-
-auto cGenerateReportDialog::OnOpenCircleBlackImageBtn(wxCommandEvent& WXUNUSED(evt)) -> void
-{
-	PickReferenceImage
-	(
-		m_CircleBlackImgPathTxtCtrl.get(), m_OpenCircleBlackImgBtn.get(),
-		m_IsCircleBlackImgToggled, m_CircleBlackImagePath,
-		"Black Image Path...", "Select the black (dark) image for the circle series",
-		"D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\tmavy.tif"
-	);
-}
-
-auto cGenerateReportDialog::OnOpenImagesForCalculationBtn(wxCommandEvent& WXUNUSED(evt)) -> void
-{
-	wxArrayString debugPaths{};
-#ifdef _DEBUG
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_01_11H_15M_09S_8000us_1A_11_280_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_02_11H_15M_09S_8000us_1A_11_305_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_03_11H_15M_09S_8000us_1A_11_330_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_04_11H_15M_09S_8000us_1A_11_355_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_05_11H_15M_09S_8000us_1A_11_380_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_06_11H_15M_09S_8000us_1A_11_405_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_07_11H_15M_09S_8000us_1A_11_430_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_08_11H_15M_09S_8000us_1A_11_455_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_09_11H_15M_09S_8000us_1A_11_480_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_10_11H_15M_09S_8000us_1A_11_505_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_11_11H_15M_09S_8000us_1A_11_530_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_12_11H_15M_09S_8000us_1A_11_555_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_13_11H_15M_09S_8000us_1A_11_580_2A_0_000.tif");
-#endif // _DEBUG
-
-	PickMeasurementImages
-	(
-		m_ImagesForCalculationPaths.get(), m_OpenImagesForCalculationBtn.get(),
-		m_IsOpenImagesForCalculationToggled, m_ImagesForCalculationPathsArray,
-		"Images Paths...", "Select the focus series images", debugPaths
-	);
-}
-
-auto cGenerateReportDialog::OnOpenCircleImagesForCalculationBtn(wxCommandEvent& WXUNUSED(evt)) -> void
-{
-	wxArrayString debugPaths{};
-#ifdef _DEBUG
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_01_09H_48M_52S_150000us_1A_8_910_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_02_09H_48M_52S_150000us_1A_9_410_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_03_09H_48M_52S_150000us_1A_9_910_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_04_09H_48M_52S_150000us_1A_10_410_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_05_09H_48M_52S_150000us_1A_10_910_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_06_09H_48M_52S_150000us_1A_11_410_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_07_09H_48M_52S_150000us_1A_11_910_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_08_09H_48M_52S_150000us_1A_12_410_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_09_09H_48M_52S_150000us_1A_12_910_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_10_09H_48M_52S_150000us_1A_13_410_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_11_09H_48M_52S_150000us_1A_13_910_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_12_09H_48M_52S_150000us_1A_14_410_2A_0_000.tif");
-	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_13_09H_48M_52S_150000us_1A_14_910_2A_0_000.tif");
-#endif // _DEBUG
-
-	PickMeasurementImages
-	(
-		m_CircleImagesForCalculationPaths.get(), m_OpenCircleImagesForCalculationBtn.get(),
-		m_IsOpenCircleImagesForCalculationToggled, m_CircleImagesForCalculationPathsArray,
-		"Circle Images Paths...", "Select the circle series images", debugPaths
-	);
-}
-
-
-auto cGenerateReportDialog::OnOpenXRayImageBtn(wxCommandEvent& event_) -> void
-{
-    const int eventId = event_.GetId();
-
-    const auto it = std::find
-    (
-        OpenXRayImageButtonIds.begin(),
-        OpenXRayImageButtonIds.end(),
-        eventId
-    );
-
-    if (it == OpenXRayImageButtonIds.end())
-    {
-        event_.Skip();
-        return;
-    }
-
-    const auto imageIndex = static_cast<std::size_t>
-        (
-            std::distance(OpenXRayImageButtonIds.begin(), it)
-            );
-
-    OpenXRayImage(imageIndex);
-}
-
-auto cGenerateReportDialog::OpenXRayImage(std::size_t imageIndex_) -> void
-{
-    if (imageIndex_ >= XRayImageCount)
-    {
-        return;
-    }
-
-    auto make_toggle_bitmap = [](bool isToggled_) -> wxBitmap
-        {
-            return wxMaterialDesignArtProvider::GetBitmap
-            (
-                isToggled_ ? wxART_TOGGLE_ON : wxART_TOGGLE_OFF,
-                wxART_CLIENT_AWESOME_SOLID,
-                wxSize(16, 16),
-                isToggled_ ? wxColour(0, 255, 0) : wxColour(255, 0, 0)
-            );
-        };
-
-    const auto imageNumber = imageIndex_ + 1;
-
-    if (m_IsOpenXRayImageToggled[imageIndex_])
-    {
-        m_XRayImagePaths[imageIndex_]->ChangeValue
-        (
-            wxString::Format("X-Ray %zu Image Path...", imageNumber)
-        );
-
-        m_XRayImagePaths[imageIndex_]->UnsetToolTip();
-        m_XRayImageCaptions[imageIndex_]->Disable();
-        m_OpenXRayImageBtns[imageIndex_]->SetBitmap(make_toggle_bitmap(false));
-
-        m_IsOpenXRayImageToggled[imageIndex_] = false;
-        return;
-    }
-
-    wxString filePath{};
-
-#ifdef _DEBUG
-    static const std::array<wxString, XRayImageCount> DebugXRayImagePaths =
-    {
-        wxString("D:\\Data_RIGAKU\\2025\\VM\\037-066\\mca_graf.png"),
-        wxString("D:\\Data_RIGAKU\\2025\\VM\\037-066\\Gain.png"),
-        wxString("D:\\Data_RIGAKU\\2025\\VM\\037-066\\Gain_compare.png"),
-        wxString("D:\\Data_RIGAKU\\2025\\VM\\037-066\\mca_graf.png"),
-        wxString("D:\\Data_RIGAKU\\2025\\VM\\037-066\\mca_graf.png")
-    };
-
-    filePath = DebugXRayImagePaths[imageIndex_];
+		wxString("D:\\Data_RIGAKU\\2025\\VM\\037-066\\mca_graf.png"),
+		wxString("D:\\Data_RIGAKU\\2025\\VM\\037-066\\Gain.png"),
+		wxString("D:\\Data_RIGAKU\\2025\\VM\\037-066\\Gain_compare.png"),
+		wxString("D:\\Data_RIGAKU\\2025\\VM\\037-066\\mca_graf.png"),
+		wxString("D:\\Data_RIGAKU\\2025\\VM\\037-066\\mca_graf.png")
+	};
+	filePath = DebugXRayImagePaths[index];
 #else
-    wxFileDialog dlg
-    (
-        this,
-        wxString::Format("Select X-Ray test image %zu", imageNumber),
-        m_LastDirectory,
-        wxEmptyString,
-        "Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",
-        wxFD_OPEN | wxFD_FILE_MUST_EXIST
-    );
+	wxFileDialog dlg
+	(
+		this,
+		wxString::Format("Select X-Ray test picture %zu", index + 1),
+		m_LastDirectory,
+		wxEmptyString,
+		"Pictures (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",
+		wxFD_OPEN | wxFD_FILE_MUST_EXIST
+	);
+	if (dlg.ShowModal() != wxID_OK) return;
+	filePath = dlg.GetPath();
+#endif // _DEBUG
 
-    if (dlg.ShowModal() != wxID_OK)
-    {
-        return;
-    }
+	if (filePath.IsEmpty()) return;
 
-    filePath = dlg.GetPath();
-#endif
-
-    if (filePath.IsEmpty())
-    {
-        return;
-    }
-
-    m_LastDirectory = wxFileName(filePath).GetPath();
-    m_XRayImagePaths[imageIndex_]->ChangeValue(filePath);
-    m_XRayImagePaths[imageIndex_]->SetInsertionPointEnd();
-    m_XRayImagePaths[imageIndex_]->SetToolTip(filePath);
-    m_XRayImageCaptions[imageIndex_]->Enable();
-    m_OpenXRayImageBtns[imageIndex_]->SetBitmap(make_toggle_bitmap(true));
-
-    m_IsOpenXRayImageToggled[imageIndex_] = true;
+	m_LastDirectory = wxFileName(filePath).GetPath();
+	slot.path = filePath;
+	slot.pathCtrl->ChangeValue(wxFileName(filePath).GetFullName());
+	slot.pathCtrl->SetToolTip(filePath);
+	slot.clear->Enable();
+	slot.caption->Enable();
+	UpdateStatus();
 }
 
-auto cGenerateReportDialog::OnDataTypeChoice(wxCommandEvent& evt) -> void
+auto cGenerateReportDialog::ClearXRayImage(XRaySlot& slot) -> void
 {
-    wxLogDebug("Pressed");
+	slot.path.clear();
+	slot.pathCtrl->ChangeValue(wxEmptyString);
+	slot.pathCtrl->UnsetToolTip();
+	slot.clear->Disable();
+	slot.caption->Disable();
+	UpdateStatus();
+}
+
+/* ------------------------------------------------------------ Displaying */
+
+auto cGenerateReportDialog::UpdateImageSlot(ImageSlot& slot) -> void
+{
+	const auto isSet = slot.IsSet();
+	slot.status->SetBitmap(isSet ? Icon(wxART_CHECK_CIRCLE, DoneColour) : Icon(wxART_RADIO_BUTTON_UNCHECKED, PendingColour));
+	slot.pathCtrl->ChangeValue(isSet ? wxFileName(slot.path).GetFullName() : wxString());
+	if (isSet) slot.pathCtrl->SetToolTip(slot.path); else slot.pathCtrl->UnsetToolTip();
+	slot.browse->SetLabel(isSet ? "Change..." : "Browse...");
+	slot.clear->Enable(isSet);
+	slot.status->GetParent()->Layout();
+}
+
+auto cGenerateReportDialog::UpdateSeriesSlot(SeriesSlot& slot) -> void
+{
+	const auto isSet = slot.IsSet();
+	slot.status->SetBitmap(isSet ? Icon(wxART_CHECK_CIRCLE, DoneColour) : Icon(wxART_RADIO_BUTTON_UNCHECKED, PendingColour));
+	slot.summary->SetLabel(isSet ? wxString::Format("%zu images selected", slot.paths.GetCount()) : wxString("Not selected"));
+	slot.browse->SetLabel(isSet ? "Change..." : "Browse...");
+	slot.clear->Enable(isSet);
+	UpdateSeriesList(slot);
+	slot.status->GetParent()->Layout();
+}
+
+auto cGenerateReportDialog::UpdateSeriesList(SeriesSlot& slot) -> void
+{
+	if (!slot.list) return;
+
+	double start{}, step{};
+	const bool positionsKnown = m_StartPositionTxtCtrl && m_StepTxtCtrl
+		&& m_StartPositionTxtCtrl->GetValue().ToDouble(&start) && m_StepTxtCtrl->GetValue().ToDouble(&step);
+
+	slot.list->Freeze();
+	slot.list->DeleteAllItems();
+	for (size_t i = 0; i < slot.paths.GetCount(); ++i)
+	{
+		const auto row = slot.list->InsertItem(static_cast<long>(i), wxString::Format("%zu", i + 1));
+		int column = 1;
+		if (slot.showPositions)
+			slot.list->SetItem(row, column++, positionsKnown ? wxString::Format("%.3f", start + i * step) : wxString("?"));
+		slot.list->SetItem(row, column, wxFileName(slot.paths[i]).GetFullName());
+	}
+	slot.list->Thaw();
 }
 
 auto cGenerateReportDialog::UpdatePositionsSummary() -> void
@@ -1412,76 +853,140 @@ auto cGenerateReportDialog::UpdatePositionsSummary() -> void
 	const bool stepOk = m_StepTxtCtrl->GetValue().ToDouble(&step);
 
 	if (!startOk || !stepOk || step == 0.0)
-	{
 		m_PositionsSummaryText->SetLabel("Enter the start position and a non-zero step.");
+	else
+		m_PositionsSummaryText->SetLabel
+		(
+			wxString::Format
+			(
+				"%d focus images from %.3f mm to %.3f mm",
+				MeasurementImagesCount, start, start + (MeasurementImagesCount - 1) * step
+			)
+		);
+
+	m_PositionsSummaryText->GetParent()->Layout();
+	UpdateSeriesList(m_FocusSeries);
+}
+
+auto cGenerateReportDialog::UpdateOpticsSchemePreview() -> void
+{
+	if (!m_OpticsSchemePreview) return;
+
+	const auto boxSize = FromDIP(wxSize(200, 110));
+	wxBitmap preview{};
+	const auto path = GetOpticsSchemePath();
+
+	wxImage image{};
+	if (!path.IsEmpty() && wxFileExists(path))
+	{
+		wxLogNull noLog;
+		image.LoadFile(path, wxBITMAP_TYPE_PNG);
+	}
+
+	if (image.IsOk() && image.GetWidth() > 0 && image.GetHeight() > 0)
+	{
+		const auto scale = std::min(static_cast<double>(boxSize.GetWidth()) / image.GetWidth(), static_cast<double>(boxSize.GetHeight()) / image.GetHeight());
+		const auto width = std::max(1, static_cast<int>(image.GetWidth() * scale));
+		const auto height = std::max(1, static_cast<int>(image.GetHeight() * scale));
+		preview = wxBitmap(image.Scale(width, height, wxIMAGE_QUALITY_HIGH));
+		m_OpticsSchemePreview->SetToolTip(m_OpticsSchemeChoice->GetStringSelection());
+	}
+
+	m_OpticsSchemePreview->SetBitmap(preview);
+	m_OpticsSchemePreview->GetParent()->Layout();
+}
+
+auto cGenerateReportDialog::UpdateImageSizeText() -> void
+{
+	if (!m_ImageSizeText) return;
+
+	m_ImageSizeText->SetLabel
+	(
+		m_ImageSize == wxSize()
+			? wxString("All images must have the same size; the first image chosen sets it.")
+			: wxString::Format("Image size: %d x %d px", m_ImageSize.GetWidth(), m_ImageSize.GetHeight())
+	);
+	m_ImageSizeText->GetParent()->Layout();
+}
+
+auto cGenerateReportDialog::UpdateStatus() -> void
+{
+	auto notebook = GetBookCtrl();
+
+	const auto referenceDone = m_FocusBlack.IsSet() && m_FocusWhite.IsSet() && m_CircleBlack.IsSet();
+	const auto measurementDone = m_FocusSeries.IsSet() && m_CircleSeries.IsSet();
+	const auto xRayCount = GetXRayImagesPaths().GetCount();
+
+	if (notebook && notebook->GetPageCount() > XRayPage)
+	{
+		notebook->SetPageImage(ReferencePage, referenceDone ? m_ImgComplete : m_ImgReference);
+		notebook->SetPageImage(MeasurementPage, measurementDone ? m_ImgComplete : m_ImgMeasurement);
+		notebook->SetPageImage(XRayPage, xRayCount > 0 ? m_ImgComplete : m_ImgXRay);
+	}
+
+	if (!m_StatusText) return;
+
+	wxArrayString missing{};
+	if (!m_FocusBlack.IsSet()) missing.Add("focus black image");
+	if (!m_FocusWhite.IsSet()) missing.Add("focus white image");
+	if (!m_CircleBlack.IsSet()) missing.Add("circle black image");
+	if (!m_FocusSeries.IsSet()) missing.Add("focus series");
+	if (!m_CircleSeries.IsSet()) missing.Add("circle series");
+
+	if (missing.IsEmpty())
+	{
+		m_StatusIcon->SetBitmap(Icon(wxART_CHECK_CIRCLE, DoneColour));
+		m_StatusText->SetLabel
+		(
+			xRayCount > 0
+				? wxString::Format("Ready: all images selected, with %zu X-Ray picture(s).", xRayCount)
+				: wxString("Ready: all images selected.")
+		);
 	}
 	else
 	{
-		const auto end = start + (MeasurementImagesCount - 1) * step;
-		m_PositionsSummaryText->SetLabel
-		(
-			wxString::Format("%d focus images from %.3f to %.3f mm", MeasurementImagesCount, start, end)
-		);
+		wxString list{};
+		for (size_t i = 0; i < missing.GetCount(); ++i)
+			list << (i == 0 ? "" : (i + 1 == missing.GetCount() ? " and " : ", ")) << missing[i];
+		m_StatusIcon->SetBitmap(Icon(wxART_ERROR_OUTLINE, WarningColour));
+		m_StatusText->SetLabel("Still needed: " + list + ".");
 	}
-	m_PositionsSummaryText->GetParent()->Layout();
+	m_StatusText->GetParent()->Layout();
 }
 
-namespace
-{
-	auto OpenReportDialogConfig() -> std::unique_ptr<wxFileConfig>
-	{
-		// Next to MMCam.ini (the working directory), so it moves with the installation
-		const auto path = wxFileName(wxGetCwd(), "GenerateReport.ini").GetFullPath();
-		return std::make_unique<wxFileConfig>
-			(
-				wxEmptyString, wxEmptyString, path, wxEmptyString, wxCONFIG_USE_LOCAL_FILE
-			);
-	}
-
-	struct RememberedField
-	{
-		const char* key;
-		wxTextCtrl* control;
-	};
-}
+/* ------------------------------------------------------------ Persistence */
 
 auto cGenerateReportDialog::LoadRememberedValues() -> void
 {
 	wxLogNull noLog;
 	auto config = OpenReportDialogConfig();
 
-	const RememberedField fields[] =
+	const std::pair<const char*, wxTextCtrl*> fields[] =
 	{
-		{ "ReportName", m_ReportNameTxtCtrl.get() },
-		{ "Author", m_AuthorTxtCtrl.get() },
-		{ "Customer", m_CustomerTxtCtrl.get() },
-		{ "SerialNumber", m_OpticsSerialNumberTxtCtrl.get() },
-		{ "ProductNumber", m_OpticsProductNumberTxtCtrl.get() },
-		{ "OpticsType", m_OpticsTypeTxtCtrl.get() },
-		{ "StartPosition", m_StartPositionTxtCtrl.get() },
-		{ "Step", m_StepTxtCtrl.get() },
-		{ "FocusExposure", m_FocusExposureTxtCtrl.get() },
-		{ "CircleExposure", m_CircleExposureTxtCtrl.get() },
+		{ "ReportName", m_ReportNameTxtCtrl }, { "Author", m_AuthorTxtCtrl }, { "Customer", m_CustomerTxtCtrl },
+		{ "SerialNumber", m_OpticsSerialNumberTxtCtrl }, { "ProductNumber", m_OpticsProductNumberTxtCtrl },
+		{ "OpticsType", m_OpticsTypeTxtCtrl }, { "StartPosition", m_StartPositionTxtCtrl }, { "Step", m_StepTxtCtrl },
+		{ "FocusExposure", m_FocusExposureTxtCtrl }, { "CircleExposure", m_CircleExposureTxtCtrl },
 	};
 
-	for (const auto& field : fields)
+	for (const auto& [key, control] : fields)
 	{
 		wxString value{};
-		if (config->Read(wxString("/Report/") + field.key, &value))
-			field.control->ChangeValue(value);
+		if (config->Read(wxString("/Report/") + key, &value))
+			control->ChangeValue(value);
 	}
 
 	for (std::size_t i = 0; i < XRayImageCount; ++i)
 	{
 		wxString value{};
 		if (config->Read(wxString::Format("/Report/XRayCaption%zu", i + 1), &value))
-			m_XRayImageCaptions[i]->ChangeValue(value);
+			m_XRay[i].caption->ChangeValue(value);
 	}
 
 	wxString scheme{};
 	if (config->Read("/Report/OpticsScheme", &scheme))
 	{
-		const auto index = m_OpticsSchemeChoice->FindString(scheme);
+		const auto index = m_OpticsSchemeFiles.Index(scheme, false);
 		if (index != wxNOT_FOUND) m_OpticsSchemeChoice->SetSelection(index);
 	}
 
@@ -1494,34 +999,31 @@ auto cGenerateReportDialog::SaveRememberedValues() const -> void
 	wxLogNull noLog; // a read-only installation folder must not stop the report
 	auto config = OpenReportDialogConfig();
 
-	const RememberedField fields[] =
+	const std::pair<const char*, wxTextCtrl*> fields[] =
 	{
-		{ "ReportName", m_ReportNameTxtCtrl.get() },
-		{ "Author", m_AuthorTxtCtrl.get() },
-		{ "Customer", m_CustomerTxtCtrl.get() },
-		{ "SerialNumber", m_OpticsSerialNumberTxtCtrl.get() },
-		{ "ProductNumber", m_OpticsProductNumberTxtCtrl.get() },
-		{ "OpticsType", m_OpticsTypeTxtCtrl.get() },
-		{ "StartPosition", m_StartPositionTxtCtrl.get() },
-		{ "Step", m_StepTxtCtrl.get() },
-		{ "FocusExposure", m_FocusExposureTxtCtrl.get() },
-		{ "CircleExposure", m_CircleExposureTxtCtrl.get() },
+		{ "ReportName", m_ReportNameTxtCtrl }, { "Author", m_AuthorTxtCtrl }, { "Customer", m_CustomerTxtCtrl },
+		{ "SerialNumber", m_OpticsSerialNumberTxtCtrl }, { "ProductNumber", m_OpticsProductNumberTxtCtrl },
+		{ "OpticsType", m_OpticsTypeTxtCtrl }, { "StartPosition", m_StartPositionTxtCtrl }, { "Step", m_StepTxtCtrl },
+		{ "FocusExposure", m_FocusExposureTxtCtrl }, { "CircleExposure", m_CircleExposureTxtCtrl },
 	};
 
-	for (const auto& field : fields)
-		config->Write(wxString("/Report/") + field.key, field.control->GetValue());
+	for (const auto& [key, control] : fields)
+		config->Write(wxString("/Report/") + key, control->GetValue());
 
 	for (std::size_t i = 0; i < XRayImageCount; ++i)
-		config->Write(wxString::Format("/Report/XRayCaption%zu", i + 1), m_XRayImageCaptions[i]->GetValue());
+		config->Write(wxString::Format("/Report/XRayCaption%zu", i + 1), m_XRay[i].caption->GetValue());
 
-	if (m_OpticsSchemeChoice->GetSelection() != wxNOT_FOUND)
-		config->Write("/Report/OpticsScheme", m_OpticsSchemeChoice->GetStringSelection());
+	const auto selection = m_OpticsSchemeChoice->GetSelection();
+	if (selection != wxNOT_FOUND && selection < static_cast<int>(m_OpticsSchemeFiles.GetCount()))
+		config->Write("/Report/OpticsScheme", m_OpticsSchemeFiles[selection]);
 
 	if (!m_LastDirectory.IsEmpty())
 		config->Write("/Report/LastDirectory", m_LastDirectory);
 
 	config->Flush();
 }
+
+/* ------------------------------------------------------------------ OK */
 
 auto cGenerateReportDialog::OnExitButtonClicked(wxCommandEvent& evt) -> void
 {
@@ -1538,45 +1040,46 @@ auto cGenerateReportDialog::OnExitButtonClicked(wxCommandEvent& evt) -> void
 		{
 			if (notebook && page >= 0 && page < static_cast<int>(notebook->GetPageCount()))
 				notebook->SetSelection(page);
-			wxMessageBox(message, "Generate Report", wxICON_WARNING | wxOK, this);
+			wxMessageBox(message, DialogTitle, wxICON_WARNING | wxOK, this);
 			if (focus) focus->SetFocus();
 		};
 
-	constexpr int detailsPage = 0, referencePage = 1, measurementPage = 2;
-
-	// Report details
-	if (m_ReportNameTxtCtrl->GetValue().Trim().Trim(false).IsEmpty())
+	// Details
+	if (m_ReportNameTxtCtrl->GetValue().Strip(wxString::both).IsEmpty())
 	{
-		complain("Please enter a report name.", detailsPage, m_ReportNameTxtCtrl.get());
+		complain("Please enter a report name.", DetailsPage, m_ReportNameTxtCtrl);
 		return;
 	}
 
-	if (m_OpticsSchemeChoice->GetSelection() == wxNOT_FOUND)
+	if (GetOpticsSchemePath().IsEmpty())
 	{
-		complain
-		(
-			"No optics scheme is available. Put the scheme pictures (*.png) in\n" + m_ReportGeneratorPath,
-			detailsPage, m_OpticsSchemeChoice.get()
-		);
+		complain("No optics scheme is available. Put the scheme pictures (*.png) in\n" + m_ReportGeneratorPath, DetailsPage, m_OpticsSchemeChoice);
 		return;
 	}
 
 	double start{}, step{};
 	if (!m_StartPositionTxtCtrl->GetValue().ToDouble(&start))
 	{
-		complain("Please enter the start position in mm.", detailsPage, m_StartPositionTxtCtrl.get());
+		complain("Please enter the start position in mm.", DetailsPage, m_StartPositionTxtCtrl);
 		return;
 	}
 	if (!m_StepTxtCtrl->GetValue().ToDouble(&step) || step == 0.0)
 	{
-		complain("Please enter a non-zero step in mm.", detailsPage, m_StepTxtCtrl.get());
+		complain("Please enter a non-zero step in mm.", DetailsPage, m_StepTxtCtrl);
 		return;
 	}
 
-	// We end the dialog ourselves, so the validators (e.g. minimum exposure) must be run explicitly
-	if (notebook) notebook->SetSelection(detailsPage);
-	if (!Validate() || !TransferDataFromWindow())
+	long exposure{};
+	if (!m_FocusExposureTxtCtrl->GetValue().ToLong(&exposure) || exposure < 1)
+	{
+		complain("Please enter the focus exposure in ms (at least 1).", DetailsPage, m_FocusExposureTxtCtrl);
 		return;
+	}
+	if (!m_CircleExposureTxtCtrl->GetValue().ToLong(&exposure) || exposure < 1)
+	{
+		complain("Please enter the circle exposure in ms (at least 1).", DetailsPage, m_CircleExposureTxtCtrl);
+		return;
+	}
 
 	// Images
 	wxString missing{};
@@ -1588,11 +1091,11 @@ auto cGenerateReportDialog::OnExitButtonClicked(wxCommandEvent& evt) -> void
 			if (firstMissingPage < 0) firstMissingPage = page;
 		};
 
-	require(m_IsOriginalBlackImgToggled, "Original black image", referencePage);
-	require(m_IsOriginalWhiteImageToggled, "Original white image", referencePage);
-	require(m_IsCircleBlackImgToggled, "Circle black image", referencePage);
-	require(m_IsOpenImagesForCalculationToggled, wxString::Format("%d images for calculation", MeasurementImagesCount), measurementPage);
-	require(m_IsOpenCircleImagesForCalculationToggled, wxString::Format("%d circle images", MeasurementImagesCount), measurementPage);
+	require(m_FocusBlack.IsSet(), "Focus series: black image", ReferencePage);
+	require(m_FocusWhite.IsSet(), "Focus series: white image", ReferencePage);
+	require(m_CircleBlack.IsSet(), "Circle series: black image", ReferencePage);
+	require(m_FocusSeries.IsSet(), wxString::Format("Focus series: %d images", MeasurementImagesCount), MeasurementPage);
+	require(m_CircleSeries.IsSet(), wxString::Format("Circle series: %d images", MeasurementImagesCount), MeasurementPage);
 
 	if (!missing.IsEmpty())
 	{
@@ -1602,110 +1105,4 @@ auto cGenerateReportDialog::OnExitButtonClicked(wxCommandEvent& evt) -> void
 
 	SaveRememberedValues();
 	EndModal(buttonId);
-}
-
-
-auto cGenerateReportDialog::CreateXRayImageControls(wxWindow* parent_, wxStaticBoxSizer* parentSizer_, std::size_t imageIndex_) -> void
-{
-    if (imageIndex_ >= XRayImageCount)
-    {
-        return;
-    }
-
-    const auto imageNumber = imageIndex_ + 1;
-
-    auto staticBox = new wxStaticBox
-    (
-        parent_,
-        wxID_ANY,
-        wxString::Format("Image %zu", imageNumber)
-    );
-
-    const wxColour backgroundColour = wxColour(173, 172, 58);
-
-    staticBox->SetBackgroundColour(backgroundColour);
-
-    auto staticBoxSizer = new wxStaticBoxSizer(staticBox, wxVERTICAL);
-    auto horizontalSizer = new wxBoxSizer(wxHORIZONTAL);
-
-    m_XRayImagePaths[imageIndex_] = std::make_unique<wxTextCtrl>
-        (
-            parent_,
-            XRayImagePathTextCtrlIds[imageIndex_],
-            wxString::Format("X-Ray %zu Image Path...", imageNumber),
-            wxDefaultPosition,
-            wxDefaultSize,
-            wxTE_LEFT | wxTE_READONLY
-        );
-
-    horizontalSizer->Add
-    (
-        m_XRayImagePaths[imageIndex_].get(),
-        1,
-        wxLEFT | wxRIGHT | wxEXPAND,
-        2
-    );
-
-    auto bmp = wxMaterialDesignArtProvider::GetBitmap
-    (
-        wxART_TOGGLE_OFF,
-        wxART_CLIENT_AWESOME_SOLID,
-        wxSize(16, 16),
-        wxColour(255, 0, 0)
-    );
-
-    m_OpenXRayImageBtns[imageIndex_] = std::make_unique<wxBitmapButton>
-        (
-            parent_,
-            OpenXRayImageButtonIds[imageIndex_],
-            bmp
-        );
-
-    m_OpenXRayImageBtns[imageIndex_]->SetToolTip("Add an image to the X-Ray Test section (click again to remove it)");
-    m_OpenXRayImageBtns[imageIndex_]->Bind
-    (
-        wxEVT_BUTTON,
-        &cGenerateReportDialog::OnOpenXRayImageBtn,
-        this
-    );
-
-    horizontalSizer->Add
-    (
-        m_OpenXRayImageBtns[imageIndex_].get(),
-        0,
-        wxRIGHT,
-        2
-    );
-
-    staticBoxSizer->Add(horizontalSizer, 0, wxEXPAND);
-
-    m_XRayImageCaptions[imageIndex_] = std::make_unique<wxTextCtrl>
-        (
-            parent_,
-            XRayImageCaptionTextCtrlIds[imageIndex_],
-            imageIndex_ < m_InputParameters->xRayImagesDefaultCaption.GetCount()
-                ? m_InputParameters->xRayImagesDefaultCaption[imageIndex_]
-                : wxString::Format("X-Ray image %zu", imageNumber),
-            wxDefaultPosition,
-            wxDefaultSize,
-            wxTE_LEFT
-        );
-
-    m_XRayImageCaptions[imageIndex_]->Disable();
-
-    staticBoxSizer->AddSpacer(2);
-    staticBoxSizer->Add
-    (
-        m_XRayImageCaptions[imageIndex_].get(),
-        0,
-        wxEXPAND
-    );
-
-    parentSizer_->Add
-    (
-        staticBoxSizer,
-        0,
-        wxEXPAND | wxLEFT | wxRIGHT,
-        5
-    );
 }

@@ -9,67 +9,19 @@
 #include "wx/bookctrl.h"
 #include "wx/artprov.h"
 #include "wx/valnum.h"
-#include "wx/tglbtn.h"
-#include "wx/bmpbuttn.h"
+#include "wx/listctrl.h"
 #include "MaterialDesign/wxMaterialDesignArtProvider.hpp"
 #include "ReportGeneratorUtils.h"
 
 #include <opencv2/opencv.hpp>
-#include <opencv2/core.hpp>
 
 #include <memory>
-#include <fstream>
 #include <array>
+#include <vector>
 #include <algorithm>
 
-namespace GenerateReportVariables {
-    enum 
-    {
-        // First Tab
-        ID_OPTICS_SERIAL_NUMBER_TXT_CTRL,
-        ID_OPTICS_PRODUCT_NUMBER_TXT_CTRL,
-        ID_OPTICS_TYPE_TXT_CTRL,
-        ID_REPORT_NAME_TXT_CTRL,
-        ID_REPORT_AUTHOR_TXT_CTRL,
-        ID_CUSTOMER_TXT_CTRL,
-        ID_START_POSITION_TXT_CTRL,
-        ID_STEP_TXT_CTRL,
-        ID_FOCUS_EXPOSURE_TXT_CTRL,
-        ID_CIRCLE_EXPOSURE_TXT_CTRL,
-        ID_OPTICS_CHEME_CHOICE,
-        // Second Tab
-        ID_IMG_DATA_TYPE,
-        ID_IMG_WIDTH,
-        ID_IMG_HEIGHT,
-        ID_LITTLE_ENDIAN_BYTE_ORDER_CHECK_BOX,
-        ID_OPEN_ORIGINAL_BLACK_BTN,
-        ID_OPEN_ORIGINAL_WHITE_BTN,
-        ID_ORIGINAL_BLACK_PATH_TXT_CTRL,
-        ID_ORIGINAL_WHITE_PATH_TXT_CTRL,
-        ID_OPEN_CIRCLE_BLACK_BTN,
-        ID_CIRCLE_BLACK_PATH_TXT_CTRL,
-        // Third Tab
-        ID_OPEN_IMAGES_FOR_CALCULATION_BTN,
-        ID_IMAGES_FOR_CALCULATION_PATHS_TXT_CTRL,
-        ID_OPEN_CIRCLE_IMAGES_FOR_CALCULATION_BTN,
-        ID_CIRCLE_IMAGES_FOR_CALCULATION_PATHS_TXT_CTRL,
-        ID_XRAY_IMAGE_1_PATH_TXT_CTRL,
-        ID_OPEN_XRAY_IMAGE_1_BTN,
-        ID_XRAY_IMAGE_1_CAPTION_TXT_CTRL,
-        ID_XRAY_IMAGE_2_PATH_TXT_CTRL,
-        ID_OPEN_XRAY_IMAGE_2_BTN,
-        ID_XRAY_IMAGE_2_CAPTION_TXT_CTRL,
-        ID_XRAY_IMAGE_3_PATH_TXT_CTRL,
-        ID_OPEN_XRAY_IMAGE_3_BTN,
-        ID_XRAY_IMAGE_3_CAPTION_TXT_CTRL,
-        ID_XRAY_IMAGE_4_PATH_TXT_CTRL,
-        ID_OPEN_XRAY_IMAGE_4_BTN,
-        ID_XRAY_IMAGE_4_CAPTION_TXT_CTRL,
-        ID_XRAY_IMAGE_5_PATH_TXT_CTRL,
-        ID_OPEN_XRAY_IMAGE_5_BTN,
-        ID_XRAY_IMAGE_5_CAPTION_TXT_CTRL,
-    };
-
+namespace GenerateReportVariables
+{
     struct InputParameters
     {
         double pixelSizeUM{};
@@ -87,267 +39,139 @@ namespace GenerateReportVariables {
     };
 }
 
+// Generate Report: collects the report details and the images, and checks them,
+// before cMain analyses the images and builds the PDF.
 class cGenerateReportDialog: public wxPropertySheetDialog
 {
-    wxDECLARE_CLASS(cSetFFCImgDialog);
+    wxDECLARE_CLASS(cGenerateReportDialog);
 public:
     cGenerateReportDialog
     (
-        wxWindow* parent, 
+        wxWindow* parent,
         GenerateReportVariables::InputParameters inputParameters
     );
 
+    // One image per focus position (and per circle position): the report template has 13 slots.
+    static constexpr int MeasurementImagesCount = 13;
+    static constexpr std::size_t XRayImageCount = 5;
+
     // Getters
-public:
-    auto GetImageWidth() const -> int 
-    {
-        int imgWidth{};
-        m_ImgWidthTxtCtrl->GetValue().ToInt(&imgWidth);
-        return imgWidth;
-    };
-    auto GetImageHeight() const -> int 
-    {
-        int imgHeight{};
-        m_ImgHeightTxtCtrl->GetValue().ToInt(&imgHeight);
-        return imgHeight;
-    };
-
-    auto GetOriginalBlackImagePath() const -> wxString { return m_OriginalBlackImagePath; };
-    auto GetOriginalWhiteImagePath() const -> wxString { return m_OriginalWhiteImagePath; };
-
-    auto GetCircleBlackImagePath() const -> wxString { return m_CircleBlackImagePath; };
-    
-    auto GetImagesForCalculationPaths() const -> wxArrayString { return m_ImagesForCalculationPathsArray; };
-
-    auto GetCircleImagesForCalculationPaths() const -> wxArrayString { return m_CircleImagesForCalculationPathsArray; };
-    
-    auto GetOpticsSchemePath() const -> wxString 
-    { 
-        auto currentSelection = m_OpticsSchemeChoice->GetString(m_OpticsSchemeChoice->GetSelection());
-        auto outOpticsSchemePath = m_ReportGeneratorPath;
-        outOpticsSchemePath += outOpticsSchemePath.EndsWith("\\") ? currentSelection : "\\" + currentSelection;
-        return outOpticsSchemePath; 
-    };
-
-    auto GetReportParameters() const -> GenerateReportVariables::ReportParameters 
-    { 
-        GenerateReportVariables::ReportParameters reportParameters{};
-        
-        // String Parameters
-        reportParameters.serialNumber = m_OpticsSerialNumberTxtCtrl->GetValue(); 
-        reportParameters.opticsProductNumber = m_OpticsProductNumberTxtCtrl->GetValue(); 
-        reportParameters.opticsType = m_OpticsTypeTxtCtrl->GetValue(); 
-        reportParameters.author = m_AuthorTxtCtrl->GetValue(); 
-        reportParameters.customer = m_CustomerTxtCtrl->GetValue(); 
-        reportParameters.reportName = m_ReportNameTxtCtrl->GetValue(); 
-        reportParameters.xRayImagesCaption = GetXRayImagesCaptions();
-
-        // Double Parameters
-        {
-            double parameter{};
-            m_StartPositionTxtCtrl->GetValue().ToDouble(&parameter);
-            reportParameters.start = parameter;
-
-            m_StepTxtCtrl->GetValue().ToDouble(&parameter);
-            reportParameters.step = parameter;
-        }
-
-        // Int Parameters
-        {
-            int parameter{};
-            m_FocusExposureTxtCtrl->GetValue().ToInt(&parameter);
-            reportParameters.focusExposure = parameter;
-
-            m_CircleExposureTxtCtrl->GetValue().ToInt(&parameter);
-            reportParameters.circleExposure = parameter;
-        }
-
-        return reportParameters; 
-    };
-
-    auto GetXRayImagesPaths() const -> wxArrayString
-    {
-        wxArrayString returnArray{};
-
-        for (std::size_t i = 0; i < XRayImageCount; ++i)
-        {
-            if (m_IsOpenXRayImageToggled[i] && m_XRayImagePaths[i])
-            {
-                returnArray.Add(m_XRayImagePaths[i]->GetValue());
-            }
-        }
-
-        return returnArray;
-    };
-
-    auto GetXRayImagesCaptions() const -> wxArrayString
-    {
-        wxArrayString returnArray{};
-
-        for (std::size_t i = 0; i < XRayImageCount; ++i)
-        {
-            if (m_IsOpenXRayImageToggled[i] && m_XRayImageCaptions[i])
-            {
-                returnArray.Add(m_XRayImageCaptions[i]->GetValue());
-            }
-        }
-
-        return returnArray;
-    };
-
+    auto GetOriginalBlackImagePath() const -> wxString { return m_FocusBlack.path; };
+    auto GetOriginalWhiteImagePath() const -> wxString { return m_FocusWhite.path; };
+    auto GetCircleBlackImagePath() const -> wxString { return m_CircleBlack.path; };
+    auto GetImagesForCalculationPaths() const -> wxArrayString { return m_FocusSeries.paths; };
+    auto GetCircleImagesForCalculationPaths() const -> wxArrayString { return m_CircleSeries.paths; };
+    auto GetOpticsSchemePath() const -> wxString;
+    auto GetReportParameters() const -> GenerateReportVariables::ReportParameters;
+    auto GetXRayImagesPaths() const -> wxArrayString;
+    auto GetXRayImagesCaptions() const -> wxArrayString;
 
 private:
-    wxPanel* CreateReportVariablesPage(wxWindow* parent);
-    wxPanel* CreateFlatFieldPage(wxWindow* parent);
-    wxPanel* CreateInputImagesPage(wxWindow* parent);
+    enum Page { DetailsPage, ReferencePage, MeasurementPage, XRayPage };
 
-    auto OnDataTypeChoice(wxCommandEvent& evt) -> void;
-    auto OnOpenOriginalBlackImageBtn(wxCommandEvent& evt) -> void;
-    auto OnOpenOriginalWhiteImageBtn(wxCommandEvent& evt) -> void;
+    // A single image the report needs (dark or flat image)
+    struct ImageSlot
+    {
+        wxString name{}, dialogTitle{}, debugPath{};
+        wxString path{};
+        wxStaticBitmap* status{};
+        wxTextCtrl* pathCtrl{};
+        wxButton* browse{};
+        wxBitmapButton* clear{};
+        auto IsSet() const -> bool { return !path.IsEmpty(); }
+    };
 
-    auto OnOpenCircleBlackImageBtn(wxCommandEvent& evt) -> void;
+    // A series of MeasurementImagesCount images, one per position
+    struct SeriesSlot
+    {
+        wxString name{}, dialogTitle{};
+        wxArrayString debugPaths{};
+        wxArrayString paths{};
+        bool showPositions{};
+        wxStaticBitmap* status{};
+        wxStaticText* summary{};
+        wxListCtrl* list{};
+        wxButton* browse{};
+        wxBitmapButton* clear{};
+        auto IsSet() const -> bool { return !paths.IsEmpty(); }
+    };
 
-    auto OnOpenImagesForCalculationBtn(wxCommandEvent& evt) -> void;
-    auto OnOpenCircleImagesForCalculationBtn(wxCommandEvent& evt) -> void;
+    struct XRaySlot
+    {
+        wxString path{};
+        wxTextCtrl* pathCtrl{};
+        wxButton* browse{};
+        wxBitmapButton* clear{};
+        wxTextCtrl* caption{};
+    };
 
-    auto OnOpenXRayImageBtn(wxCommandEvent& event_) -> void;
+    // Pages
+    auto CreateDetailsPage(wxWindow* parent) -> wxPanel*;
+    auto CreateReferencePage(wxWindow* parent) -> wxPanel*;
+    auto CreateMeasurementPage(wxWindow* parent) -> wxPanel*;
+    auto CreateXRayPage(wxWindow* parent) -> wxPanel*;
+    auto CreateStatusBar() -> void;
 
-    auto OpenXRayImage(std::size_t imageIndex_) -> void;
+    // Building blocks
+    auto AddField(wxWindow* parent, wxSizer* grid, const wxString& label, wxWindow* control, const wxString& unit = wxEmptyString) -> void;
+    auto CreateImageRow(wxWindow* parent, wxFlexGridSizer* grid, ImageSlot& slot) -> void;
+    auto CreateSeriesColumn(wxWindow* parent, SeriesSlot& slot) -> wxSizer*;
+    auto CreateHint(wxWindow* parent, const wxString& text) -> wxSizer*;
 
-    // Shared by the three dark/flat image buttons: pick one 16-bit TIFF, or clear it.
-    auto PickReferenceImage
-    (
-        wxTextCtrl* pathCtrl,
-        wxBitmapButton* button,
-        bool& isSet,
-        wxString& storedPath,
-        const wxString& placeholder,
-        const wxString& dialogTitle,
-        const wxString& debugPath
-    ) -> void;
+    // Actions
+    auto PickImage(ImageSlot& slot) -> void;
+    auto ClearImage(ImageSlot& slot) -> void;
+    auto PickSeries(SeriesSlot& slot) -> void;
+    auto ClearSeries(SeriesSlot& slot) -> void;
+    auto PickXRayImage(XRaySlot& slot, std::size_t index) -> void;
+    auto ClearXRayImage(XRaySlot& slot) -> void;
 
-    // Shared by the two measurement image buttons: pick the whole series, or clear it.
-    auto PickMeasurementImages
-    (
-        wxTextCtrl* pathsCtrl,
-        wxBitmapButton* button,
-        bool& isSet,
-        wxArrayString& storedPaths,
-        const wxString& placeholder,
-        const wxString& dialogTitle,
-        const wxArrayString& debugPaths
-    ) -> void;
-
-    // Size of the images already selected, or 0 when none is selected.
-    auto GetExpectedImageSize() const -> wxSize;
-    auto UpdateImageSizeFields() -> void;
+    // State shown to the user
+    auto UpdateImageSlot(ImageSlot& slot) -> void;
+    auto UpdateSeriesSlot(SeriesSlot& slot) -> void;
+    auto UpdateSeriesList(SeriesSlot& slot) -> void;
     auto UpdatePositionsSummary() -> void;
+    auto UpdateOpticsSchemePreview() -> void;
+    auto UpdateImageSizeText() -> void;
+    auto UpdateStatus() -> void;
+
+    // The size every image must have, or wxSize() before the first image is chosen
+    auto GetExpectedImageSize() const -> wxSize;
+    auto ResetImageSizeIfEmpty() -> void;
 
     auto LoadRememberedValues() -> void;
     auto SaveRememberedValues() const -> void;
 
     auto OnExitButtonClicked(wxCommandEvent& evt) -> void;
 
-    auto CreateXRayImageControls
-    (
-        wxWindow* parent_,
-        wxStaticBoxSizer* parentSizer_,
-        std::size_t imageIndex_
-    ) -> void;
+    auto Icon(const wxString& id, const wxColour& colour, int size = 16) const -> wxBitmap;
 
-    auto GetPngFiles(const wxString& directory, wxArrayString& pngFiles) -> void
-    {
-        wxDir dir(directory);
-        if (!dir.IsOpened())
-        {
-            wxLogError("Could not open directory: %s", directory);
-            return;
-        }
-
-        wxString filename;
-        bool cont = dir.GetFirst(&filename, "*.png", wxDIR_FILES);
-        while (cont)
-        {
-            if (!filename.IsSameAs("logo.png", false)) // Exclude "logo.png" (case-insensitive)
-            {
-                pngFiles.Add(filename);
-            }
-            cont = dir.GetNext(&filename);
-        }
-    }
-
-public:
-    // One image per focus position (and per circle position): the report template has 13 slots.
-    static constexpr int MeasurementImagesCount = 13;
-
-protected:
-	wxString m_ReportGeneratorPath = wxGetCwd() + "\\src\\ReportGenerator\\"; // Gets current working directory
-    // First Tab
-    std::unique_ptr<wxTextCtrl> m_OpticsSerialNumberTxtCtrl{}, m_OpticsProductNumberTxtCtrl{}, m_OpticsTypeTxtCtrl{}, m_AuthorTxtCtrl{}, m_CustomerTxtCtrl{}, m_ReportNameTxtCtrl{};
-    std::unique_ptr<wxTextCtrl> m_StartPositionTxtCtrl{}, m_StepTxtCtrl{}, m_FocusExposureTxtCtrl{}, m_CircleExposureTxtCtrl{};
-    std::unique_ptr<wxChoice> m_OpticsSchemeChoice{};
-    wxStaticText* m_PositionsSummaryText{};
+private:
+	wxString m_ReportGeneratorPath = wxGetCwd() + "\\src\\ReportGenerator\\";
+    GenerateReportVariables::InputParameters m_InputParameters{};
     wxString m_LastDirectory{};
+    wxSize m_ImageSize{};
 
-    // Second Tab
-    std::unique_ptr<wxChoice> m_ImgDataTypeChoice{};
-    std::unique_ptr<wxTextCtrl> m_ImgWidthTxtCtrl{}, m_ImgHeightTxtCtrl{};
+    // Details
+    wxTextCtrl* m_ReportNameTxtCtrl{}, * m_AuthorTxtCtrl{}, * m_CustomerTxtCtrl{};
+    wxTextCtrl* m_OpticsProductNumberTxtCtrl{}, * m_OpticsSerialNumberTxtCtrl{}, * m_OpticsTypeTxtCtrl{};
+    wxChoice* m_OpticsSchemeChoice{};
+    wxArrayString m_OpticsSchemeFiles{};
+    wxStaticBitmap* m_OpticsSchemePreview{};
+    wxTextCtrl* m_StartPositionTxtCtrl{}, * m_StepTxtCtrl{}, * m_FocusExposureTxtCtrl{}, * m_CircleExposureTxtCtrl{};
+    wxStaticText* m_PositionsSummaryText{};
 
-    // Original Black & White
-    std::unique_ptr<wxTextCtrl> m_OriginalBlackImgPathTxtCtrl{}, m_OriginalWhiteImgPathTxtCtrl{};
-    std::unique_ptr<wxBitmapButton> m_OpenOriginalBlackImgBtn{}, m_OpenOriginalWhiteImgBtn{};
-    bool m_IsOriginalBlackImgToggled{}, m_IsOriginalWhiteImageToggled{};
+    // Images
+    ImageSlot m_FocusBlack{}, m_FocusWhite{}, m_CircleBlack{};
+    SeriesSlot m_FocusSeries{}, m_CircleSeries{};
+    std::array<XRaySlot, XRayImageCount> m_XRay{};
+    wxStaticText* m_ImageSizeText{};
 
-    // Circle Black 
-    std::unique_ptr<wxTextCtrl> m_CircleBlackImgPathTxtCtrl{};
-    std::unique_ptr<wxBitmapButton> m_OpenCircleBlackImgBtn{};
-    bool m_IsCircleBlackImgToggled{};
+    // Status line above the buttons
+    wxStaticBitmap* m_StatusIcon{};
+    wxStaticText* m_StatusText{};
 
-    // Third Tab
-    std::unique_ptr<wxTextCtrl> m_ImagesForCalculationPaths{}, m_CircleImagesForCalculationPaths{};
-    std::unique_ptr<wxBitmapButton> m_OpenImagesForCalculationBtn{}, m_OpenCircleImagesForCalculationBtn{};
-    bool m_IsOpenImagesForCalculationToggled{}, m_IsOpenCircleImagesForCalculationToggled{};
-
-    wxString m_OriginalBlackImagePath{}, m_OriginalWhiteImagePath{}, m_CircleBlackImagePath{};
-    wxArrayString m_ImagesForCalculationPathsArray{}, m_CircleImagesForCalculationPathsArray{};
-
-    std::unique_ptr<GenerateReportVariables::InputParameters> m_InputParameters{};
-
-    static constexpr std::size_t XRayImageCount = 5;
-
-    std::array<std::unique_ptr<wxTextCtrl>, XRayImageCount> m_XRayImagePaths;
-    std::array<std::unique_ptr<wxBitmapButton>, XRayImageCount> m_OpenXRayImageBtns;
-    std::array<std::unique_ptr<wxTextCtrl>, XRayImageCount> m_XRayImageCaptions;
-    std::array<bool, XRayImageCount> m_IsOpenXRayImageToggled{};
-
-    static constexpr std::array<int, XRayImageCount> XRayImagePathTextCtrlIds =
-    {
-        GenerateReportVariables::ID_XRAY_IMAGE_1_PATH_TXT_CTRL,
-        GenerateReportVariables::ID_XRAY_IMAGE_2_PATH_TXT_CTRL,
-        GenerateReportVariables::ID_XRAY_IMAGE_3_PATH_TXT_CTRL,
-        GenerateReportVariables::ID_XRAY_IMAGE_4_PATH_TXT_CTRL,
-        GenerateReportVariables::ID_XRAY_IMAGE_5_PATH_TXT_CTRL
-    };
-
-    static constexpr std::array<int, XRayImageCount> OpenXRayImageButtonIds =
-    {
-        GenerateReportVariables::ID_OPEN_XRAY_IMAGE_1_BTN,
-        GenerateReportVariables::ID_OPEN_XRAY_IMAGE_2_BTN,
-        GenerateReportVariables::ID_OPEN_XRAY_IMAGE_3_BTN,
-        GenerateReportVariables::ID_OPEN_XRAY_IMAGE_4_BTN,
-        GenerateReportVariables::ID_OPEN_XRAY_IMAGE_5_BTN
-    };
-
-    static constexpr std::array<int, XRayImageCount> XRayImageCaptionTextCtrlIds =
-    {
-        GenerateReportVariables::ID_XRAY_IMAGE_1_CAPTION_TXT_CTRL,
-        GenerateReportVariables::ID_XRAY_IMAGE_2_CAPTION_TXT_CTRL,
-        GenerateReportVariables::ID_XRAY_IMAGE_3_CAPTION_TXT_CTRL,
-        GenerateReportVariables::ID_XRAY_IMAGE_4_CAPTION_TXT_CTRL,
-        GenerateReportVariables::ID_XRAY_IMAGE_5_CAPTION_TXT_CTRL
-    };
-
-    wxDECLARE_EVENT_TABLE();
-
+    // Tab images
+    int m_ImgDetails{}, m_ImgReference{}, m_ImgMeasurement{}, m_ImgXRay{}, m_ImgComplete{};
 };
 #endif // !CGENERATEREPORTDIALOG_H

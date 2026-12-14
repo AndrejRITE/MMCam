@@ -10665,7 +10665,9 @@ auto cMain::OnGenerateReportBtn(wxCommandEvent& WXUNUSED(evt)) -> void
 		{
 			imageFilePaths.bestGreyscaleImage = tempFolderPath + "bestGreyscale.png";
 
-			auto greyscaleWidth = static_cast<int>(std::max(bestHorizontalFWHM, bestVerticalFWHM)) * 2;
+			// The FWHM values are in um: convert them to pixels of the crop
+			const auto largerFWHMPixels = std::max(bestHorizontalFWHM, bestVerticalFWHM) / inputParameters.pixelSizeUM;
+			auto greyscaleWidth = static_cast<int>(std::ceil(2.0 * largerFWHMPixels));
 			greyscaleWidth = std::clamp(greyscaleWidth, std::min(minimumCropWindowSize * 2, cropWindowSize), cropWindowSize);
 
 			const auto startX = cropStart(lineProfileX, greyscaleWidth, cropWindowSize);
