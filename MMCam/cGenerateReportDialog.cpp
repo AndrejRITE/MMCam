@@ -1,5 +1,7 @@
 #include "cGenerateReportDialog.h"
 
+#include "wx/fileconf.h"
+
 wxIMPLEMENT_CLASS(cGenerateReportDialog, wxPropertySheetDialog);
 wxBEGIN_EVENT_TABLE(cGenerateReportDialog, wxPropertySheetDialog)
     EVT_CHOICE(GenerateReportVariables::ID_IMG_DATA_TYPE, cGenerateReportDialog::OnDataTypeChoice)
@@ -13,10 +15,8 @@ cGenerateReportDialog::cGenerateReportDialog
 {
     m_InputParameters = std::make_unique<GenerateReportVariables::InputParameters>(inputParameters);
 
-    int resizeBorder = 0;
-
-    Create(parent, wxID_ANY, "Load Data", wxDefaultPosition, wxDefaultSize,
-        wxDEFAULT_DIALOG_STYLE | resizeBorder);
+    Create(parent, wxID_ANY, "Generate Report", wxDefaultPosition, wxDefaultSize,
+        wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
 
 	CreateButtons(wxOK | wxCANCEL);
     Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnExitButtonClicked, this);
@@ -84,7 +84,7 @@ cGenerateReportDialog::cGenerateReportDialog
     notebook->AddPage
     (
         reportVariables, 
-        "Report Variables", 
+        "Report Details", 
 #ifdef _DEBUG
         false,
 #else
@@ -96,7 +96,7 @@ cGenerateReportDialog::cGenerateReportDialog
     notebook->AddPage
     (
         flatFieldPage, 
-        "Flat Field Correction", 
+        "Reference Images", 
         false, 
         imgIndexFFC
     );
@@ -104,7 +104,7 @@ cGenerateReportDialog::cGenerateReportDialog
     notebook->AddPage
     (
         inputImagesPage, 
-        "Input Images", 
+        "Measurement Images", 
 #ifdef _DEBUG
         true,
 #else
@@ -113,8 +113,23 @@ cGenerateReportDialog::cGenerateReportDialog
         imgIndexInputImages
     );
 
-    LayoutDialog();
+    LoadRememberedValues();
 
+    m_StartPositionTxtCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent& e) { UpdatePositionsSummary(); e.Skip(); });
+    m_StepTxtCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent& e) { UpdatePositionsSummary(); e.Skip(); });
+    UpdatePositionsSummary();
+
+    if (auto* okButton = FindWindow(wxID_OK))
+    {
+        if (auto* button = wxDynamicCast(okButton, wxButton))
+        {
+            button->SetLabel("&Generate...");
+            button->SetToolTip("Check the inputs, then choose where to save the PDF report");
+        }
+    }
+
+    LayoutDialog();
+    SetMinSize(GetSize());
 }
 
 wxPanel* cGenerateReportDialog::CreateReportVariablesPage(wxWindow* parent)
@@ -484,8 +499,11 @@ wxPanel* cGenerateReportDialog::CreateReportVariablesPage(wxWindow* parent)
         }
 
 
-    //  m_FocusTimeTxtCtrl{}, m_CircleTimeTxtCtrl{};
         staticBoxSizer->Add(settings_grid_sizer, 0, wxEXPAND | wxALL, 5);
+
+        m_PositionsSummaryText = new wxStaticText(panel, wxID_ANY, wxEmptyString);
+        m_PositionsSummaryText->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+        staticBoxSizer->Add(m_PositionsSummaryText, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10);
 		topSizer->Add(staticBoxSizer, wxSizerFlags(1).Expand().Border(wxALL, 5));
     }
 
@@ -498,6 +516,17 @@ wxPanel* cGenerateReportDialog::CreateFlatFieldPage(wxWindow* parent)
 {
     wxPanel* panel = new wxPanel(parent, wxID_ANY);
     wxBoxSizer* topSizer = new wxBoxSizer(wxVERTICAL);
+
+    {
+        auto hint = new wxStaticText
+        (
+            panel, wxID_ANY,
+            "Dark (black) and flat (white) 16-bit TIFF images, the same size as the measurement images.\n"
+            "The black and white images correct the focus series; the circle black image corrects the circle series."
+        );
+        hint->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+        topSizer->Add(hint, 0, wxALL, 8);
+    }
 
     wxStaticBox* imageParametersStaticBox = new wxStaticBox(panel, wxID_ANY, "Image Parameters");
     {
@@ -673,6 +702,7 @@ wxPanel* cGenerateReportDialog::CreateFlatFieldPage(wxWindow* parent)
                     GenerateReportVariables::ID_OPEN_ORIGINAL_BLACK_BTN,
                     bmp
                 );
+			m_OpenOriginalBlackImgBtn->SetToolTip("Select the image (click again to clear it)");
 			m_OpenOriginalBlackImgBtn->Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnOpenOriginalBlackImageBtn, this);
 
             horizontalSizer->Add(m_OpenOriginalBlackImgBtn.get(), 0, wxRIGHT, 2);
@@ -716,6 +746,7 @@ wxPanel* cGenerateReportDialog::CreateFlatFieldPage(wxWindow* parent)
                     bmp
                 );
 
+			m_OpenOriginalWhiteImgBtn->SetToolTip("Select the image (click again to clear it)");
 			m_OpenOriginalWhiteImgBtn->Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnOpenOriginalWhiteImageBtn, this);
 
             horizontalSizer->Add(m_OpenOriginalWhiteImgBtn.get(), 0, wxRIGHT, 2);
@@ -760,6 +791,7 @@ wxPanel* cGenerateReportDialog::CreateFlatFieldPage(wxWindow* parent)
                     GenerateReportVariables::ID_OPEN_CIRCLE_BLACK_BTN,
                     bmp
                 );
+			m_OpenCircleBlackImgBtn->SetToolTip("Select the image (click again to clear it)");
 			m_OpenCircleBlackImgBtn->Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnOpenCircleBlackImageBtn, this);
 
             horizontalSizer->Add(m_OpenCircleBlackImgBtn.get(), 0, wxRIGHT, 2);
@@ -780,7 +812,21 @@ wxPanel* cGenerateReportDialog::CreateInputImagesPage(wxWindow* parent)
     wxPanel* panel = new wxPanel(parent, wxID_ANY);
     wxBoxSizer* topSizer = new wxBoxSizer(wxVERTICAL);
 
-	topSizer->AddSpacer(5);
+    {
+        auto hint = new wxStaticText
+        (
+            panel, wxID_ANY,
+            wxString::Format
+            (
+                "Select all %d images of each series at once. They are sorted by file name,\n"
+                "and that order must match the positions (start + n x step). Hover a list to see the order.",
+                MeasurementImagesCount
+            )
+        );
+        hint->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+        topSizer->Add(hint, 0, wxALL, 8);
+    }
+
 	// Images for Calculation
     wxStaticBox* calculatedImagesStaticBox = new wxStaticBox(panel, wxID_ANY, "Images for Calculation");
     {
@@ -815,6 +861,7 @@ wxPanel* cGenerateReportDialog::CreateInputImagesPage(wxWindow* parent)
                     bmp
                 );
 
+			m_OpenImagesForCalculationBtn->SetToolTip(wxString::Format("Select all %d images (click again to clear them)", MeasurementImagesCount));
 			m_OpenImagesForCalculationBtn->Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnOpenImagesForCalculationBtn, this);
 
             horizontalSizer->Add(m_OpenImagesForCalculationBtn.get(), 0, wxRIGHT, 2);
@@ -859,6 +906,7 @@ wxPanel* cGenerateReportDialog::CreateInputImagesPage(wxWindow* parent)
                     bmp
                 );
 
+			m_OpenCircleImagesForCalculationBtn->SetToolTip(wxString::Format("Select all %d images (click again to clear them)", MeasurementImagesCount));
 			m_OpenCircleImagesForCalculationBtn->Bind(wxEVT_BUTTON, &cGenerateReportDialog::OnOpenCircleImagesForCalculationBtn, this);
 
             horizontalSizer->Add(m_OpenCircleImagesForCalculationBtn.get(), 0, wxRIGHT, 2);
@@ -892,619 +940,356 @@ wxPanel* cGenerateReportDialog::CreateInputImagesPage(wxWindow* parent)
     return panel;
 }
 
-auto cGenerateReportDialog::OnOpenOriginalBlackImageBtn(wxCommandEvent& evt) -> void
+namespace
 {
-	constexpr auto empty_field_exception_msg = [](wxString type)
+	auto MakeToggleBitmap(bool isOn) -> wxBitmap
 	{
-		wxString title = "Empty settings field";
-		wxMessageBox(
-			wxT
-			(
-				"It seems that you don't have any value inside the \"" + type.Capitalize() + "\" settings field"
-				"\nPlease, enter value inside the \"" + type.Capitalize() + "\" field and try again"
-			),
-			title,
-			wxICON_ERROR);
-	};
-
-	constexpr auto loading_image_exception_msg = []()
-	{
-		wxString title = "Error image reading";
-		wxMessageBox(
-			wxT
-			(
-				"The image that you've selected can't be loaded."
-				"\nPlease, select another image."
-			),
-			title,
-			wxICON_ERROR);
-	};
-
-	constexpr auto different_image_sizes_exception_msg = []()
-	{
-		wxString title = "Error image reading";
-		wxMessageBox(
-			wxT
-			(
-				"The image that you've selected doesn't have the same size as the previously loaded image."
-				"\nPlease, select another image."
-			),
-			title,
-			wxICON_ERROR);
-	};
-
-
-    //m_IsOriginalBlackImageLoadedSucc = false;
-
-    if (m_IsOriginalBlackImgToggled)
-    {
-        //m_BlackImageMat = cv::Mat();
-        m_OriginalBlackImgPathTxtCtrl->ChangeValue(wxT("Black Image Path..."));
-        
-        m_IsOriginalBlackImgToggled = false;
-		auto bmp = wxMaterialDesignArtProvider::GetBitmap
+		return wxMaterialDesignArtProvider::GetBitmap
 		(
-			wxART_TOGGLE_OFF, 
-			wxART_CLIENT_AWESOME_SOLID, 
-			wxSize(16, 16), 
-			wxColour(255, 0, 0)
+			isOn ? wxART_TOGGLE_ON : wxART_TOGGLE_OFF,
+			wxART_CLIENT_AWESOME_SOLID,
+			wxSize(16, 16),
+			isOn ? wxColour(0, 200, 0) : wxColour(255, 0, 0)
 		);
-		m_OpenOriginalBlackImgBtn->SetBitmap(bmp);
-		//m_OpenBlackImgBtn->SetLabel(wxT("Open"));
-
-   //     if (m_IsWhiteImageToggled)
-   //     {
-			//m_ImgWidthTxtCtrl->Enable();
-			//m_ImgHeightTxtCtrl->Enable();
-   //     }
-        return;
-    }
-
-	int imgWidthTxtCtrl{};
-	/* Image Width */
-	if (!m_ImgWidthTxtCtrl->GetValue().ToInt(&imgWidthTxtCtrl))
-	{
-		empty_field_exception_msg("width");
-		return;
-	}
-	int imgHeightTxtCtrl{};
-	/* Image Height */
-	if (!m_ImgHeightTxtCtrl->GetValue().ToInt(&imgHeightTxtCtrl))
-	{
-		empty_field_exception_msg("height");
-		return;
 	}
 
-	std::string file_path{};
-#ifdef _DEBUG
-	file_path = "D:\\Data_RIGAKU\\2025\\VM\\Data\\tmavy.tif";
-#else
-    wxFileDialog dlg
-    (
-        this,
-        "Open an image",
-        wxEmptyString,
-        wxEmptyString,
-        "TIF Files (*.tif)|*.tif",
-        wxFD_OPEN | wxFD_FILE_MUST_EXIST
-    );
+	auto DescribeImageType(const cv::Mat& image) -> wxString
+	{
+		const auto channels = image.channels();
+		wxString depth{};
+		switch (image.depth())
+		{
+		case CV_8U:  depth = "8-bit"; break;
+		case CV_8S:  depth = "8-bit signed"; break;
+		case CV_16U: depth = "16-bit"; break;
+		case CV_16S: depth = "16-bit signed"; break;
+		case CV_32F: depth = "32-bit float"; break;
+		default:     depth = "unsupported"; break;
+		}
+		return channels == 1 ? depth + " greyscale" : wxString::Format("%s, %d channels", depth, channels);
+	}
 
-    if (dlg.ShowModal() != wxID_OK) return;
-    file_path = std::string(dlg.GetPath().mbc_str());
-#endif // _DEBUG
-
-    auto origBlackImgMat = cv::imread(file_path, cv::IMREAD_GRAYSCALE);
-    auto imgHeight = origBlackImgMat.rows;
-    auto imgWidth = origBlackImgMat.cols;
-
-    if (imgWidth <= 0 || imgHeight <= 0)
-    {
-        loading_image_exception_msg();
-        return;
-    }
-
-    if (!imgWidthTxtCtrl && !imgHeightTxtCtrl)
-    {
-        m_ImgWidthTxtCtrl->SetValue(wxString::Format(wxT("%i"), imgWidth));
-        m_ImgHeightTxtCtrl->SetValue(wxString::Format(wxT("%i"), imgHeight));
-    }
-    else
-    {
-        // Check if the first and the second image sizes are the same
-        if (imgWidth != imgWidthTxtCtrl || imgHeight != imgHeightTxtCtrl)
-        {
-            different_image_sizes_exception_msg();
-            return;
-        }
-    }
-
-    m_OriginalBlackImagePath = file_path;
-
-    m_OriginalBlackImgPathTxtCtrl->ChangeValue(file_path);
-
-    //m_IsOriginalBlackImageLoadedSucc = true;
-    m_IsOriginalBlackImgToggled = true;
-
-	auto bmp = wxMaterialDesignArtProvider::GetBitmap
-	(
-		wxART_TOGGLE_ON, 
-		wxART_CLIENT_AWESOME_SOLID, 
-		wxSize(16, 16), 
-		wxColour(0, 255, 0)
-	);
-	m_OpenOriginalBlackImgBtn->SetBitmap(bmp);
-    //m_OpenBlackImgBtn->SetLabel(wxT("Close"));
-
-    //m_ImgWidthTxtCtrl->Disable();
-    //m_ImgHeightTxtCtrl->Disable();
+	constexpr auto ReportDialogTitle = "Generate Report";
+	constexpr auto TiffFilter = "TIFF images (*.tif;*.tiff)|*.tif;*.tiff|All files (*.*)|*.*";
 }
 
-auto cGenerateReportDialog::OnOpenOriginalWhiteImageBtn(wxCommandEvent& evt) -> void
+auto cGenerateReportDialog::GetExpectedImageSize() const -> wxSize
 {
-	constexpr auto empty_field_exception_msg = [](wxString type)
-	{
-		wxString title = "Empty settings field";
-		wxMessageBox(
-			wxT
-			(
-				"It seems that you don't have any value inside the \"" + type.Capitalize() + "\" settings field"
-				"\nPlease, enter value inside the \"" + type.Capitalize() + "\" field and try again"
-			),
-			title,
-			wxICON_ERROR);
-	};
-
-	constexpr auto loading_image_exception_msg = []()
-	{
-		wxString title = "Error image reading";
-		wxMessageBox(
-			wxT
-			(
-				"The image that you've selected can't be loaded."
-				"\nPlease, select another image."
-			),
-			title,
-			wxICON_ERROR);
-	};
-
-	constexpr auto different_image_sizes_exception_msg = []()
-	{
-		wxString title = "Error image reading";
-		wxMessageBox(
-			wxT
-			(
-				"The image that you've selected doesn't have the same size as the previously loaded image."
-				"\nPlease, select another image."
-			),
-			title,
-			wxICON_ERROR);
-	};
-
-    //m_IsOriginalWhiteImageLoadedSucc = false;
-
-    if (m_IsOriginalWhiteImageToggled)
-    {
-        //m_WhiteImageMat = cv::Mat();
-        m_OriginalWhiteImgPathTxtCtrl->ChangeValue(wxT("White Image Path..."));
-
-		auto bmp = wxMaterialDesignArtProvider::GetBitmap
-		(
-			wxART_TOGGLE_OFF, 
-			wxART_CLIENT_AWESOME_SOLID, 
-			wxSize(16, 16), 
-			wxColour(255, 0, 0)
-		);
-		m_OpenOriginalWhiteImgBtn->SetBitmap(bmp);
-        m_IsOriginalWhiteImageToggled = false;
-		//m_OpenWhiteImgBtn->SetLabel(wxT("Open"));
-
-   //     if (m_IsBlackImgToggled)
-   //     {
-			//m_ImgWidthTxtCtrl->Enable();
-			//m_ImgHeightTxtCtrl->Enable();
-   //     }
-        return;
-    }
-
-	int imgWidthTxtCtrl{};
-	/* Image Width */
-	if (!m_ImgWidthTxtCtrl->GetValue().ToInt(&imgWidthTxtCtrl))
-	{
-		empty_field_exception_msg("width");
-		return;
-	}
-	int imgHeightTxtCtrl{};
-	/* Image Height */
-	if (!m_ImgHeightTxtCtrl->GetValue().ToInt(&imgHeightTxtCtrl))
-	{
-		empty_field_exception_msg("height");
-		return;
-	}
-
-	std::string file_path{};
-#ifdef _DEBUG
-	file_path = "D:\\Data_RIGAKU\\2025\\VM\\Data\\svetly.tif";
-#else
-    wxFileDialog dlg
-    (
-        this,
-        "Open an image",
-        wxEmptyString,
-        wxEmptyString,
-        "TIF Files (*.tif)|*.tif",
-        wxFD_OPEN | wxFD_FILE_MUST_EXIST
-    );
-
-    if (dlg.ShowModal() != wxID_OK) return;
-    file_path = std::string(dlg.GetPath().mbc_str());
-#endif // _DEBUG
-
-    auto origImgMat = cv::imread(file_path, cv::IMREAD_GRAYSCALE);
-    auto imgHeight = origImgMat.rows;
-    auto imgWidth = origImgMat.cols;
-
-    if (imgWidth <= 0 || imgHeight <= 0)
-    {
-        loading_image_exception_msg();
-        return;
-    }
-
-    if (!imgWidthTxtCtrl && !imgHeightTxtCtrl)
-    {
-        m_ImgWidthTxtCtrl->SetValue(wxString::Format(wxT("%i"), imgWidth));
-        m_ImgHeightTxtCtrl->SetValue(wxString::Format(wxT("%i"), imgHeight));
-    }
-    else
-    {
-        // Check if the first and the second image sizes are the same
-        if (imgWidth != imgWidthTxtCtrl || imgHeight != imgHeightTxtCtrl)
-        {
-            different_image_sizes_exception_msg();
-            return;
-        }
-    }
-
-    m_OriginalWhiteImagePath = file_path;
-
-    m_OriginalWhiteImgPathTxtCtrl->ChangeValue(file_path);
-
-    //m_IsOriginalWhiteImageLoadedSucc = true;
-    m_IsOriginalWhiteImageToggled = true;
-
-	auto bmp = wxMaterialDesignArtProvider::GetBitmap
-	(
-		wxART_TOGGLE_ON, 
-		wxART_CLIENT_AWESOME_SOLID, 
-		wxSize(16, 16), 
-		wxColour(0, 255, 0)
-	);
-	m_OpenOriginalWhiteImgBtn->SetBitmap(bmp);
-    //m_OpenWhiteImgTglBtn->SetLabel(wxT("Close"));
-
-    //m_ImgWidthTxtCtrl->Disable();
-    //m_ImgHeightTxtCtrl->Disable();
+	long width{}, height{};
+	m_ImgWidthTxtCtrl->GetValue().ToLong(&width);
+	m_ImgHeightTxtCtrl->GetValue().ToLong(&height);
+	if (width <= 0 || height <= 0) return {};
+	return wxSize(static_cast<int>(width), static_cast<int>(height));
 }
 
-auto cGenerateReportDialog::OnOpenCircleBlackImageBtn(wxCommandEvent& evt) -> void
+auto cGenerateReportDialog::UpdateImageSizeFields() -> void
 {
-	constexpr auto empty_field_exception_msg = [](wxString type)
+	// Once nothing is selected any more, images of another size may be chosen
+	if (!m_IsOriginalBlackImgToggled && !m_IsOriginalWhiteImageToggled && !m_IsCircleBlackImgToggled
+		&& !m_IsOpenImagesForCalculationToggled && !m_IsOpenCircleImagesForCalculationToggled)
 	{
-		wxString title = "Empty settings field";
-		wxMessageBox(
-			wxT
-			(
-				"It seems that you don't have any value inside the \"" + type.Capitalize() + "\" settings field"
-				"\nPlease, enter value inside the \"" + type.Capitalize() + "\" field and try again"
-			),
-			title,
-			wxICON_ERROR);
-	};
-
-	constexpr auto loading_image_exception_msg = []()
-	{
-		wxString title = "Error image reading";
-		wxMessageBox(
-			wxT
-			(
-				"The image that you've selected can't be loaded."
-				"\nPlease, select another image."
-			),
-			title,
-			wxICON_ERROR);
-	};
-
-	constexpr auto different_image_sizes_exception_msg = []()
-	{
-		wxString title = "Error image reading";
-		wxMessageBox(
-			wxT
-			(
-				"The image that you've selected doesn't have the same size as the previously loaded image."
-				"\nPlease, select another image."
-			),
-			title,
-			wxICON_ERROR);
-	};
-
-
-    //m_IsCircleBlackImageLoadedSucc = false;
-
-    if (m_IsCircleBlackImgToggled)
-    {
-        m_CircleBlackImgPathTxtCtrl->ChangeValue(wxT("Black Image Path..."));
-        
-        m_IsCircleBlackImgToggled = false;
-		auto bmp = wxMaterialDesignArtProvider::GetBitmap
-		(
-			wxART_TOGGLE_OFF, 
-			wxART_CLIENT_AWESOME_SOLID, 
-			wxSize(16, 16), 
-			wxColour(255, 0, 0)
-		);
-		m_OpenCircleBlackImgBtn->SetBitmap(bmp);
-        return;
-    }
-
-	int imgWidthTxtCtrl{};
-	/* Image Width */
-	if (!m_ImgWidthTxtCtrl->GetValue().ToInt(&imgWidthTxtCtrl))
-	{
-		empty_field_exception_msg("width");
-		return;
+		m_ImgWidthTxtCtrl->ChangeValue("0");
+		m_ImgHeightTxtCtrl->ChangeValue("0");
 	}
-	int imgHeightTxtCtrl{};
-	/* Image Height */
-	if (!m_ImgHeightTxtCtrl->GetValue().ToInt(&imgHeightTxtCtrl))
-	{
-		empty_field_exception_msg("height");
-		return;
-	}
-
-	std::string file_path{};
-#ifdef _DEBUG
-	file_path = "D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\tmavy.tif";
-#else
-    wxFileDialog dlg
-    (
-        this,
-        "Open an image",
-        wxEmptyString,
-        wxEmptyString,
-        "TIF Files (*.tif)|*.tif",
-        wxFD_OPEN | wxFD_FILE_MUST_EXIST
-    );
-
-    if (dlg.ShowModal() != wxID_OK) return;
-    file_path = std::string(dlg.GetPath().mbc_str());
-#endif // _DEBUG
-
-    auto circleBlackImgMat = cv::imread(file_path, cv::IMREAD_GRAYSCALE);
-    auto imgHeight = circleBlackImgMat.rows;
-    auto imgWidth = circleBlackImgMat.cols;
-
-    if (imgWidth <= 0 || imgHeight <= 0)
-    {
-        loading_image_exception_msg();
-        return;
-    }
-
-    if (!imgWidthTxtCtrl && !imgHeightTxtCtrl)
-    {
-        m_ImgWidthTxtCtrl->SetValue(wxString::Format(wxT("%i"), imgWidth));
-        m_ImgHeightTxtCtrl->SetValue(wxString::Format(wxT("%i"), imgHeight));
-    }
-    else
-    {
-        // Check if the first and the second image sizes are the same
-        if (imgWidth != imgWidthTxtCtrl || imgHeight != imgHeightTxtCtrl)
-        {
-            different_image_sizes_exception_msg();
-            return;
-        }
-    }
-
-    m_CircleBlackImagePath = file_path;
-
-    m_CircleBlackImgPathTxtCtrl->ChangeValue(file_path);
-
-    //m_IsCircleBlackImageLoadedSucc = true;
-    m_IsCircleBlackImgToggled = true;
-
-	auto bmp = wxMaterialDesignArtProvider::GetBitmap
-	(
-		wxART_TOGGLE_ON, 
-		wxART_CLIENT_AWESOME_SOLID, 
-		wxSize(16, 16), 
-		wxColour(0, 255, 0)
-	);
-	m_OpenCircleBlackImgBtn->SetBitmap(bmp);
 }
 
-auto cGenerateReportDialog::OnOpenImagesForCalculationBtn(wxCommandEvent& evt) -> void
+auto cGenerateReportDialog::PickReferenceImage
+(
+	wxTextCtrl* pathCtrl,
+	wxBitmapButton* button,
+	bool& isSet,
+	wxString& storedPath,
+	const wxString& placeholder,
+	const wxString& dialogTitle,
+	const wxString& debugPath
+) -> void
 {
-	constexpr auto selected_files_quantity_exception_msg = [](int number_of_images)
+	if (isSet)
 	{
-		wxString title = "Error image reading";
-		wxMessageBox(
-			wxT
-			(
-				"You have to select " + wxString::Format("%d images.", number_of_images) +
-				"\nPlease, try again."
-			),
-			title,
-			wxICON_ERROR);
-	};
+		storedPath.clear();
+		pathCtrl->ChangeValue(placeholder);
+		pathCtrl->UnsetToolTip();
+		button->SetBitmap(MakeToggleBitmap(false));
+		isSet = false;
+		UpdateImageSizeFields();
+		return;
+	}
 
-    if (m_IsOpenImagesForCalculationToggled)
-    {
-        m_ImagesForCalculationPaths->ChangeValue(wxT("Image Paths..."));
+	wxString path{};
+#ifdef _DEBUG
+	path = debugPath;
+#else
+	wxFileDialog dlg(this, dialogTitle, m_LastDirectory, wxEmptyString, TiffFilter, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+	if (dlg.ShowModal() != wxID_OK) return;
+	path = dlg.GetPath();
+#endif // _DEBUG
 
-		auto bmp = wxMaterialDesignArtProvider::GetBitmap
+	m_LastDirectory = wxFileName(path).GetPath();
+
+	cv::Mat image{};
+	{
+		wxBusyCursor busy;
+		image = ReportUtils::ReadImage(path, cv::IMREAD_UNCHANGED);
+	}
+
+	if (image.empty())
+	{
+		wxMessageBox
 		(
-			wxART_TOGGLE_OFF, 
-			wxART_CLIENT_AWESOME_SOLID, 
-			wxSize(16, 16), 
-			wxColour(255, 0, 0)
+			"The image could not be read:\n" + path + "\n\nPlease select a TIFF image saved by MMCam.",
+			ReportDialogTitle, wxICON_ERROR | wxOK, this
 		);
-		m_OpenImagesForCalculationBtn->SetBitmap(bmp);
-        m_IsOpenImagesForCalculationToggled = false;
-        return;
-    }
+		return;
+	}
 
-    auto imagesQuantity{ 13 };
+	if (image.type() != CV_16UC1)
+	{
+		wxMessageBox
+		(
+			"The image is " + DescribeImageType(image) + ", but the report needs 16-bit greyscale images:\n" + path,
+			ReportDialogTitle, wxICON_ERROR | wxOK, this
+		);
+		return;
+	}
+
+	const auto expected = GetExpectedImageSize();
+	if (expected != wxSize() && (image.cols != expected.GetWidth() || image.rows != expected.GetHeight()))
+	{
+		wxMessageBox
+		(
+			wxString::Format
+			(
+				"The image is %d x %d px, but the images already selected are %d x %d px:\n%s\n\n"
+				"All images of one report must have the same size.",
+				image.cols, image.rows, expected.GetWidth(), expected.GetHeight(), path
+			),
+			ReportDialogTitle, wxICON_ERROR | wxOK, this
+		);
+		return;
+	}
+
+	if (expected == wxSize())
+	{
+		m_ImgWidthTxtCtrl->ChangeValue(wxString::Format("%i", image.cols));
+		m_ImgHeightTxtCtrl->ChangeValue(wxString::Format("%i", image.rows));
+	}
+
+	storedPath = path;
+	pathCtrl->ChangeValue(path);
+	pathCtrl->SetInsertionPointEnd(); // show the file name, not the drive
+	pathCtrl->SetToolTip(path);
+	button->SetBitmap(MakeToggleBitmap(true));
+	isSet = true;
+}
+
+auto cGenerateReportDialog::PickMeasurementImages
+(
+	wxTextCtrl* pathsCtrl,
+	wxBitmapButton* button,
+	bool& isSet,
+	wxArrayString& storedPaths,
+	const wxString& placeholder,
+	const wxString& dialogTitle,
+	const wxArrayString& debugPaths
+) -> void
+{
+	if (isSet)
+	{
+		storedPaths.Clear();
+		pathsCtrl->ChangeValue(placeholder);
+		pathsCtrl->UnsetToolTip();
+		button->SetBitmap(MakeToggleBitmap(false));
+		isSet = false;
+		UpdateImageSizeFields();
+		return;
+	}
+
 	wxArrayString filePaths{};
 #ifdef _DEBUG
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_01_11H_15M_09S_8000us_1A_11_280_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_02_11H_15M_09S_8000us_1A_11_305_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_03_11H_15M_09S_8000us_1A_11_330_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_04_11H_15M_09S_8000us_1A_11_355_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_05_11H_15M_09S_8000us_1A_11_380_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_06_11H_15M_09S_8000us_1A_11_405_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_07_11H_15M_09S_8000us_1A_11_430_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_08_11H_15M_09S_8000us_1A_11_455_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_09_11H_15M_09S_8000us_1A_11_480_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_10_11H_15M_09S_8000us_1A_11_505_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_11_11H_15M_09S_8000us_1A_11_530_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_12_11H_15M_09S_8000us_1A_11_555_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_13_11H_15M_09S_8000us_1A_11_580_2A_0_000.tif");
+	filePaths = debugPaths;
 #else
 	wxFileDialog dlg
 	(
 		this,
-		"Select all the files that you want to calculate",
+		wxString::Format("%s (select all %d images)", dialogTitle, MeasurementImagesCount),
+		m_LastDirectory,
 		wxEmptyString,
-		wxEmptyString,
-		"TIF Files (*.tif)|*.tif",
+		TiffFilter,
 		wxFD_OPEN | wxFD_MULTIPLE | wxFD_FILE_MUST_EXIST
 	);
 
-    do
-    {
-		if (dlg.ShowModal() != wxID_OK) return;
-		dlg.GetPaths(filePaths);
-
-        if (filePaths.GetCount() != imagesQuantity)
-            selected_files_quantity_exception_msg(imagesQuantity);
-
-    } while (filePaths.GetCount() != imagesQuantity);
-
-#endif // _DEBUG
-    m_ImagesForCalculationPathsArray = filePaths;
-
-    wxString fileNames{};
-    int i{};
-    for (const auto& filePath : filePaths)
-    {
-        if (i) fileNames += ", ";
-        wxFileName file(filePath);
-        fileNames += file.GetFullName();
-        ++i;
-    }
-    m_ImagesForCalculationPaths->ChangeValue(fileNames);
-
-    m_IsOpenImagesForCalculationToggled = true;
-	auto bmp = wxMaterialDesignArtProvider::GetBitmap
-	(
-		wxART_TOGGLE_ON, 
-		wxART_CLIENT_AWESOME_SOLID, 
-		wxSize(16, 16), 
-		wxColour(0, 255, 0)
-	);
-	m_OpenImagesForCalculationBtn->SetBitmap(bmp);
-}
-
-auto cGenerateReportDialog::OnOpenCircleImagesForCalculationBtn(wxCommandEvent& evt) -> void
-{
-	constexpr auto selected_files_quantity_exception_msg = [](int number_of_images)
+	while (true)
 	{
-		wxString title = "Error image reading";
-		wxMessageBox(
-			wxT
-			(
-				"You have to select " + wxString::Format("%d images.", number_of_images) +
-				"\nPlease, try again."
-			),
-			title,
-			wxICON_ERROR);
-	};
-
-    if (m_IsOpenCircleImagesForCalculationToggled)
-    {
-        m_CircleImagesForCalculationPaths->ChangeValue(wxT("Image Paths..."));
-
-		auto bmp = wxMaterialDesignArtProvider::GetBitmap
-		(
-			wxART_TOGGLE_OFF, 
-			wxART_CLIENT_AWESOME_SOLID, 
-			wxSize(16, 16), 
-			wxColour(255, 0, 0)
-		);
-		m_OpenCircleImagesForCalculationBtn->SetBitmap(bmp);
-        m_IsOpenCircleImagesForCalculationToggled = false;
-        return;
-    }
-
-    auto imagesQuantity{ 13 };
-	wxArrayString filePaths{};
-#ifdef _DEBUG
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_01_09H_48M_52S_150000us_1A_8_910_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_02_09H_48M_52S_150000us_1A_9_410_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_03_09H_48M_52S_150000us_1A_9_910_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_04_09H_48M_52S_150000us_1A_10_410_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_05_09H_48M_52S_150000us_1A_10_910_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_06_09H_48M_52S_150000us_1A_11_410_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_07_09H_48M_52S_150000us_1A_11_910_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_08_09H_48M_52S_150000us_1A_12_410_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_09_09H_48M_52S_150000us_1A_12_910_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_10_09H_48M_52S_150000us_1A_13_410_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_11_09H_48M_52S_150000us_1A_13_910_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_12_09H_48M_52S_150000us_1A_14_410_2A_0_000.tif");
-	filePaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_13_09H_48M_52S_150000us_1A_14_910_2A_0_000.tif");
-#else
-	wxFileDialog dlg
-	(
-		this,
-		"Select all the circle files that you want to calculate",
-		wxEmptyString,
-		wxEmptyString,
-		"TIF Files (*.tif)|*.tif",
-		wxFD_OPEN | wxFD_MULTIPLE | wxFD_FILE_MUST_EXIST
-	);
-
-    do
-    {
 		if (dlg.ShowModal() != wxID_OK) return;
 		dlg.GetPaths(filePaths);
+		if (static_cast<int>(filePaths.GetCount()) == MeasurementImagesCount) break;
 
-        if (filePaths.GetCount() != imagesQuantity)
-            selected_files_quantity_exception_msg(imagesQuantity);
-
-    } while (filePaths.GetCount() != imagesQuantity);
-
+		wxMessageBox
+		(
+			wxString::Format
+			(
+				"You selected %zu image(s), but the report needs exactly %d: one per position.\n\n"
+				"Tip: click the first file, then Shift+click the last one.",
+				filePaths.GetCount(), MeasurementImagesCount
+			),
+			ReportDialogTitle, wxICON_WARNING | wxOK, this
+		);
+	}
 #endif // _DEBUG
-    m_CircleImagesForCalculationPathsArray = filePaths;
 
-    wxString fileNames{};
-    int i{};
-    for (const auto& filePath : filePaths)
-    {
-        if (i) fileNames += ", ";
-        wxFileName file(filePath);
-        fileNames += file.GetFullName();
-        ++i;
-    }
-    m_CircleImagesForCalculationPaths->ChangeValue(fileNames);
+	if (filePaths.IsEmpty()) return;
 
-    m_IsOpenCircleImagesForCalculationToggled = true;
-	auto bmp = wxMaterialDesignArtProvider::GetBitmap
+	// The order of the files is the order of the positions (start + i * step).
+	// A multiple selection comes back in click order, so sort it by file name.
+	ReportUtils::SortNaturally(filePaths);
+	m_LastDirectory = wxFileName(filePaths[0]).GetPath();
+
+	// Check every image now, rather than after the user has waited for the report
+	auto expected = GetExpectedImageSize();
+	wxString problems{};
+	{
+		wxBusyCursor busy;
+		for (const auto& path : filePaths)
+		{
+			const auto image = ReportUtils::ReadImage(path, cv::IMREAD_UNCHANGED);
+			const auto name = wxFileName(path).GetFullName();
+			if (image.empty())
+				problems << "- " << name << ": could not be read\n";
+			else if (image.type() != CV_16UC1)
+				problems << "- " << name << ": " << DescribeImageType(image) << " (16-bit greyscale needed)\n";
+			else if (expected == wxSize())
+				expected = wxSize(image.cols, image.rows);
+			else if (image.cols != expected.GetWidth() || image.rows != expected.GetHeight())
+				problems << wxString::Format("- %s: %d x %d px (expected %d x %d px)\n",
+					name, image.cols, image.rows, expected.GetWidth(), expected.GetHeight());
+		}
+	}
+
+	if (!problems.IsEmpty())
+	{
+		wxMessageBox
+		(
+			"These images cannot be used for the report:\n\n" + problems,
+			ReportDialogTitle, wxICON_ERROR | wxOK, this
+		);
+		return;
+	}
+
+	if (GetExpectedImageSize() == wxSize())
+	{
+		m_ImgWidthTxtCtrl->ChangeValue(wxString::Format("%i", expected.GetWidth()));
+		m_ImgHeightTxtCtrl->ChangeValue(wxString::Format("%i", expected.GetHeight()));
+	}
+
+	storedPaths = filePaths;
+
+	wxString tooltip{};
+	for (size_t i = 0; i < filePaths.GetCount(); ++i)
+		tooltip << wxString::Format("%2zu. ", i + 1) << wxFileName(filePaths[i]).GetFullName() << "\n";
+	tooltip.RemoveLast();
+
+	pathsCtrl->ChangeValue
 	(
-		wxART_TOGGLE_ON, 
-		wxART_CLIENT_AWESOME_SOLID, 
-		wxSize(16, 16), 
-		wxColour(0, 255, 0)
+		wxString::Format
+		(
+			"%zu images: %s ... %s",
+			filePaths.GetCount(),
+			wxFileName(filePaths.front()).GetFullName(),
+			wxFileName(filePaths.back()).GetFullName()
+		)
 	);
-	m_OpenCircleImagesForCalculationBtn->SetBitmap(bmp);
+	pathsCtrl->SetToolTip(tooltip);
+	button->SetBitmap(MakeToggleBitmap(true));
+	isSet = true;
 }
+
+auto cGenerateReportDialog::OnOpenOriginalBlackImageBtn(wxCommandEvent& WXUNUSED(evt)) -> void
+{
+	PickReferenceImage
+	(
+		m_OriginalBlackImgPathTxtCtrl.get(), m_OpenOriginalBlackImgBtn.get(),
+		m_IsOriginalBlackImgToggled, m_OriginalBlackImagePath,
+		"Black Image Path...", "Select the black (dark) image for the focus series",
+		"D:\\Data_RIGAKU\\2025\\VM\\Data\\tmavy.tif"
+	);
+}
+
+auto cGenerateReportDialog::OnOpenOriginalWhiteImageBtn(wxCommandEvent& WXUNUSED(evt)) -> void
+{
+	PickReferenceImage
+	(
+		m_OriginalWhiteImgPathTxtCtrl.get(), m_OpenOriginalWhiteImgBtn.get(),
+		m_IsOriginalWhiteImageToggled, m_OriginalWhiteImagePath,
+		"White Image Path...", "Select the white (flat) image for the focus series",
+		"D:\\Data_RIGAKU\\2025\\VM\\Data\\svetly.tif"
+	);
+}
+
+auto cGenerateReportDialog::OnOpenCircleBlackImageBtn(wxCommandEvent& WXUNUSED(evt)) -> void
+{
+	PickReferenceImage
+	(
+		m_CircleBlackImgPathTxtCtrl.get(), m_OpenCircleBlackImgBtn.get(),
+		m_IsCircleBlackImgToggled, m_CircleBlackImagePath,
+		"Black Image Path...", "Select the black (dark) image for the circle series",
+		"D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\tmavy.tif"
+	);
+}
+
+auto cGenerateReportDialog::OnOpenImagesForCalculationBtn(wxCommandEvent& WXUNUSED(evt)) -> void
+{
+	wxArrayString debugPaths{};
+#ifdef _DEBUG
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_01_11H_15M_09S_8000us_1A_11_280_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_02_11H_15M_09S_8000us_1A_11_305_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_03_11H_15M_09S_8000us_1A_11_330_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_04_11H_15M_09S_8000us_1A_11_355_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_05_11H_15M_09S_8000us_1A_11_380_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_06_11H_15M_09S_8000us_1A_11_405_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_07_11H_15M_09S_8000us_1A_11_430_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_08_11H_15M_09S_8000us_1A_11_455_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_09_11H_15M_09S_8000us_1A_11_480_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_10_11H_15M_09S_8000us_1A_11_505_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_11_11H_15M_09S_8000us_1A_11_530_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_12_11H_15M_09S_8000us_1A_11_555_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\Data\\img_13_11H_15M_09S_8000us_1A_11_580_2A_0_000.tif");
+#endif // _DEBUG
+
+	PickMeasurementImages
+	(
+		m_ImagesForCalculationPaths.get(), m_OpenImagesForCalculationBtn.get(),
+		m_IsOpenImagesForCalculationToggled, m_ImagesForCalculationPathsArray,
+		"Images Paths...", "Select the focus series images", debugPaths
+	);
+}
+
+auto cGenerateReportDialog::OnOpenCircleImagesForCalculationBtn(wxCommandEvent& WXUNUSED(evt)) -> void
+{
+	wxArrayString debugPaths{};
+#ifdef _DEBUG
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_01_09H_48M_52S_150000us_1A_8_910_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_02_09H_48M_52S_150000us_1A_9_410_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_03_09H_48M_52S_150000us_1A_9_910_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_04_09H_48M_52S_150000us_1A_10_410_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_05_09H_48M_52S_150000us_1A_10_910_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_06_09H_48M_52S_150000us_1A_11_410_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_07_09H_48M_52S_150000us_1A_11_910_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_08_09H_48M_52S_150000us_1A_12_410_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_09_09H_48M_52S_150000us_1A_12_910_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_10_09H_48M_52S_150000us_1A_13_410_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_11_09H_48M_52S_150000us_1A_13_910_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_12_09H_48M_52S_150000us_1A_14_410_2A_0_000.tif");
+	debugPaths.Add("D:\\Data_RIGAKU\\2025\\VM\\kruhy\\kruhy\\img_13_09H_48M_52S_150000us_1A_14_910_2A_0_000.tif");
+#endif // _DEBUG
+
+	PickMeasurementImages
+	(
+		m_CircleImagesForCalculationPaths.get(), m_OpenCircleImagesForCalculationBtn.get(),
+		m_IsOpenCircleImagesForCalculationToggled, m_CircleImagesForCalculationPathsArray,
+		"Circle Images Paths...", "Select the circle series images", debugPaths
+	);
+}
+
 
 auto cGenerateReportDialog::OnOpenXRayImageBtn(wxCommandEvent& event_) -> void
 {
@@ -1558,6 +1343,7 @@ auto cGenerateReportDialog::OpenXRayImage(std::size_t imageIndex_) -> void
             wxString::Format("X-Ray %zu Image Path...", imageNumber)
         );
 
+        m_XRayImagePaths[imageIndex_]->UnsetToolTip();
         m_XRayImageCaptions[imageIndex_]->Disable();
         m_OpenXRayImageBtns[imageIndex_]->SetBitmap(make_toggle_bitmap(false));
 
@@ -1582,10 +1368,10 @@ auto cGenerateReportDialog::OpenXRayImage(std::size_t imageIndex_) -> void
     wxFileDialog dlg
     (
         this,
-        "Open an image",
+        wxString::Format("Select X-Ray test image %zu", imageNumber),
+        m_LastDirectory,
         wxEmptyString,
-        wxEmptyString,
-        "PNG files (*.png)|*.png",
+        "Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",
         wxFD_OPEN | wxFD_FILE_MUST_EXIST
     );
 
@@ -1602,7 +1388,10 @@ auto cGenerateReportDialog::OpenXRayImage(std::size_t imageIndex_) -> void
         return;
     }
 
+    m_LastDirectory = wxFileName(filePath).GetPath();
     m_XRayImagePaths[imageIndex_]->ChangeValue(filePath);
+    m_XRayImagePaths[imageIndex_]->SetInsertionPointEnd();
+    m_XRayImagePaths[imageIndex_]->SetToolTip(filePath);
     m_XRayImageCaptions[imageIndex_]->Enable();
     m_OpenXRayImageBtns[imageIndex_]->SetBitmap(make_toggle_bitmap(true));
 
@@ -1614,147 +1403,207 @@ auto cGenerateReportDialog::OnDataTypeChoice(wxCommandEvent& evt) -> void
     wxLogDebug("Pressed");
 }
 
-auto cGenerateReportDialog::CheckIfImageIsCorrect
-(
-    const std::string filePath, 
-    const unsigned long long expectedSize,
-	const int imageWidth,
-	const int imageHeight
-) -> bool
+auto cGenerateReportDialog::UpdatePositionsSummary() -> void
 {
-	constexpr auto raise_file_cant_be_opened = []()
-		{
-			wxString title = "Input data error";
-			wxMessageBox(
-				wxT
-				(
-					"Selected RAW file can't be opened, please select another file."
-				),
-				title,
-				wxICON_ERROR);
-		};
-	constexpr auto raise_unexpected_image_size = [](unsigned long long expectedBytes, size_t actualBytes)
-		{
-			wxString title = "Input size error";
-			wxMessageBox(
-				wxT
-				(
-					"Selected RAW file does not contain the expected amount of data.\n"
-					"Expected: " + wxString::Format(wxT("%llu"), expectedBytes) + " bytes, Actual: " +  wxString::Format(wxT("%zu"), actualBytes)+ " bytes.\n"
-				),
-				title,
-				wxICON_ERROR);
-		};
+	if (!m_PositionsSummaryText) return;
 
+	double start{}, step{};
+	const bool startOk = m_StartPositionTxtCtrl->GetValue().ToDouble(&start);
+	const bool stepOk = m_StepTxtCtrl->GetValue().ToDouble(&step);
 
-    std::ifstream file(filePath, std::ios::binary);
-    if (!file.is_open())
-    {
-        raise_file_cant_be_opened();
-        return false;
-    }
-
-    // Seek to the end of the file to determine its size
-    file.seekg(0, std::ios::end);
-    size_t fileSize = file.tellg();
-    file.seekg(0, std::ios::beg);
-
-    if (fileSize != expectedSize) 
-    {
-        raise_unexpected_image_size(expectedSize, fileSize);
-        return false;
-    }
-
-    file.close();
-    return true;
+	if (!startOk || !stepOk || step == 0.0)
+	{
+		m_PositionsSummaryText->SetLabel("Enter the start position and a non-zero step.");
+	}
+	else
+	{
+		const auto end = start + (MeasurementImagesCount - 1) * step;
+		m_PositionsSummaryText->SetLabel
+		(
+			wxString::Format("%d focus images from %.3f to %.3f mm", MeasurementImagesCount, start, end)
+		);
+	}
+	m_PositionsSummaryText->GetParent()->Layout();
 }
 
-auto cGenerateReportDialog::LoadData
-(
-    const std::string filePath, 
-    unsigned short* const pData, 
-    const int imageWidth, 
-    const int imageHeight
-) -> bool
+namespace
 {
-	constexpr auto raise_file_cant_be_opened = []()
-		{
-			wxString title = "Input data error";
-			wxMessageBox(
-				wxT
-				(
-					"Selected RAW file can't be opened, please select another file."
-				),
-				title,
-				wxICON_ERROR);
-		};
+	auto OpenReportDialogConfig() -> std::unique_ptr<wxFileConfig>
+	{
+		// Next to MMCam.ini (the working directory), so it moves with the installation
+		const auto path = wxFileName(wxGetCwd(), "GenerateReport.ini").GetFullPath();
+		return std::make_unique<wxFileConfig>
+			(
+				wxEmptyString, wxEmptyString, path, wxEmptyString, wxCONFIG_USE_LOCAL_FILE
+			);
+	}
 
-    if (!pData) return false;
+	struct RememberedField
+	{
+		const char* key;
+		wxTextCtrl* control;
+	};
+}
 
-    std::ifstream file(filePath, std::ios::binary);
-    if (!file.is_open())
-    {
-        raise_file_cant_be_opened();
-        return false;
-    }
+auto cGenerateReportDialog::LoadRememberedValues() -> void
+{
+	wxLogNull noLog;
+	auto config = OpenReportDialogConfig();
 
-    file.read((char*)&pData[0], imageWidth * imageHeight * sizeof(unsigned short));
-    file.close();
+	const RememberedField fields[] =
+	{
+		{ "ReportName", m_ReportNameTxtCtrl.get() },
+		{ "Author", m_AuthorTxtCtrl.get() },
+		{ "Customer", m_CustomerTxtCtrl.get() },
+		{ "SerialNumber", m_OpticsSerialNumberTxtCtrl.get() },
+		{ "ProductNumber", m_OpticsProductNumberTxtCtrl.get() },
+		{ "OpticsType", m_OpticsTypeTxtCtrl.get() },
+		{ "StartPosition", m_StartPositionTxtCtrl.get() },
+		{ "Step", m_StepTxtCtrl.get() },
+		{ "FocusExposure", m_FocusExposureTxtCtrl.get() },
+		{ "CircleExposure", m_CircleExposureTxtCtrl.get() },
+	};
 
-    return true;
+	for (const auto& field : fields)
+	{
+		wxString value{};
+		if (config->Read(wxString("/Report/") + field.key, &value))
+			field.control->ChangeValue(value);
+	}
+
+	for (std::size_t i = 0; i < XRayImageCount; ++i)
+	{
+		wxString value{};
+		if (config->Read(wxString::Format("/Report/XRayCaption%zu", i + 1), &value))
+			m_XRayImageCaptions[i]->ChangeValue(value);
+	}
+
+	wxString scheme{};
+	if (config->Read("/Report/OpticsScheme", &scheme))
+	{
+		const auto index = m_OpticsSchemeChoice->FindString(scheme);
+		if (index != wxNOT_FOUND) m_OpticsSchemeChoice->SetSelection(index);
+	}
+
+	config->Read("/Report/LastDirectory", &m_LastDirectory);
+	if (!m_LastDirectory.IsEmpty() && !wxDirExists(m_LastDirectory)) m_LastDirectory.clear();
+}
+
+auto cGenerateReportDialog::SaveRememberedValues() const -> void
+{
+	wxLogNull noLog; // a read-only installation folder must not stop the report
+	auto config = OpenReportDialogConfig();
+
+	const RememberedField fields[] =
+	{
+		{ "ReportName", m_ReportNameTxtCtrl.get() },
+		{ "Author", m_AuthorTxtCtrl.get() },
+		{ "Customer", m_CustomerTxtCtrl.get() },
+		{ "SerialNumber", m_OpticsSerialNumberTxtCtrl.get() },
+		{ "ProductNumber", m_OpticsProductNumberTxtCtrl.get() },
+		{ "OpticsType", m_OpticsTypeTxtCtrl.get() },
+		{ "StartPosition", m_StartPositionTxtCtrl.get() },
+		{ "Step", m_StepTxtCtrl.get() },
+		{ "FocusExposure", m_FocusExposureTxtCtrl.get() },
+		{ "CircleExposure", m_CircleExposureTxtCtrl.get() },
+	};
+
+	for (const auto& field : fields)
+		config->Write(wxString("/Report/") + field.key, field.control->GetValue());
+
+	for (std::size_t i = 0; i < XRayImageCount; ++i)
+		config->Write(wxString::Format("/Report/XRayCaption%zu", i + 1), m_XRayImageCaptions[i]->GetValue());
+
+	if (m_OpticsSchemeChoice->GetSelection() != wxNOT_FOUND)
+		config->Write("/Report/OpticsScheme", m_OpticsSchemeChoice->GetStringSelection());
+
+	if (!m_LastDirectory.IsEmpty())
+		config->Write("/Report/LastDirectory", m_LastDirectory);
+
+	config->Flush();
 }
 
 auto cGenerateReportDialog::OnExitButtonClicked(wxCommandEvent& evt) -> void
 {
-	auto raise_image_isnt_set = [&]()
+	const int buttonId = evt.GetId();
+	if (buttonId != wxID_OK)
+	{
+		if (buttonId == wxID_CANCEL) EndModal(buttonId);
+		else evt.Skip();
+		return;
+	}
+
+	auto* notebook = GetBookCtrl();
+	auto complain = [&](const wxString& message, int page, wxWindow* focus)
 		{
-			wxString title = "Image data error";
-            wxString trueSign = "[OK]";
-            wxString falseSign = "[X]";
-
-            wxString allImages{};
-            allImages += m_IsOriginalBlackImgToggled ? trueSign : falseSign;
-            allImages += " Original Black Image\n";
-            allImages += m_IsOriginalWhiteImageToggled ? trueSign : falseSign;
-            allImages += " Original White Image\n";
-            allImages += m_IsCircleBlackImgToggled ? trueSign : falseSign;
-            allImages += " Circle Black Image\n";
-            allImages += m_IsOpenImagesForCalculationToggled ? trueSign : falseSign;
-            allImages += " Images For Calculation\n";
-            allImages += m_IsOpenCircleImagesForCalculationToggled ? trueSign : falseSign;
-            allImages += " Circle Images For Calculation\n";
-
-			wxMessageBox(
-				wxT
-				(
-					"You hasn't selected one of the required images properly.\n" + 
-                    allImages +
-                    "\nPlease select required images properly."
-				),
-				title,
-				wxICON_ERROR);
+			if (notebook && page >= 0 && page < static_cast<int>(notebook->GetPageCount()))
+				notebook->SetSelection(page);
+			wxMessageBox(message, "Generate Report", wxICON_WARNING | wxOK, this);
+			if (focus) focus->SetFocus();
 		};
 
-    int buttonId = evt.GetId();
-    if (buttonId != wxID_OK)
-    {
-        EndModal(buttonId);
-        return;
-    }
+	constexpr int detailsPage = 0, referencePage = 1, measurementPage = 2;
 
-    if (!m_IsOriginalBlackImgToggled || !m_IsOriginalWhiteImageToggled || !m_IsCircleBlackImgToggled 
-        || !m_IsOpenImagesForCalculationToggled || !m_IsOpenCircleImagesForCalculationToggled)
-    {
-        raise_image_isnt_set();
-        return;
-    }
+	// Report details
+	if (m_ReportNameTxtCtrl->GetValue().Trim().Trim(false).IsEmpty())
+	{
+		complain("Please enter a report name.", detailsPage, m_ReportNameTxtCtrl.get());
+		return;
+	}
 
-    // We end the dialog ourselves, so the validators (e.g. minimum exposure) must be run explicitly
-    if (!Validate() || !TransferDataFromWindow())
-        return;
+	if (m_OpticsSchemeChoice->GetSelection() == wxNOT_FOUND)
+	{
+		complain
+		(
+			"No optics scheme is available. Put the scheme pictures (*.png) in\n" + m_ReportGeneratorPath,
+			detailsPage, m_OpticsSchemeChoice.get()
+		);
+		return;
+	}
 
+	double start{}, step{};
+	if (!m_StartPositionTxtCtrl->GetValue().ToDouble(&start))
+	{
+		complain("Please enter the start position in mm.", detailsPage, m_StartPositionTxtCtrl.get());
+		return;
+	}
+	if (!m_StepTxtCtrl->GetValue().ToDouble(&step) || step == 0.0)
+	{
+		complain("Please enter a non-zero step in mm.", detailsPage, m_StepTxtCtrl.get());
+		return;
+	}
+
+	// We end the dialog ourselves, so the validators (e.g. minimum exposure) must be run explicitly
+	if (notebook) notebook->SetSelection(detailsPage);
+	if (!Validate() || !TransferDataFromWindow())
+		return;
+
+	// Images
+	wxString missing{};
+	int firstMissingPage = -1;
+	auto require = [&](bool isSet, const wxString& name, int page)
+		{
+			if (isSet) return;
+			missing << "- " << name << "\n";
+			if (firstMissingPage < 0) firstMissingPage = page;
+		};
+
+	require(m_IsOriginalBlackImgToggled, "Original black image", referencePage);
+	require(m_IsOriginalWhiteImageToggled, "Original white image", referencePage);
+	require(m_IsCircleBlackImgToggled, "Circle black image", referencePage);
+	require(m_IsOpenImagesForCalculationToggled, wxString::Format("%d images for calculation", MeasurementImagesCount), measurementPage);
+	require(m_IsOpenCircleImagesForCalculationToggled, wxString::Format("%d circle images", MeasurementImagesCount), measurementPage);
+
+	if (!missing.IsEmpty())
+	{
+		complain("Please select these images first:\n\n" + missing, firstMissingPage, nullptr);
+		return;
+	}
+
+	SaveRememberedValues();
 	EndModal(buttonId);
 }
+
 
 auto cGenerateReportDialog::CreateXRayImageControls(wxWindow* parent_, wxStaticBoxSizer* parentSizer_, std::size_t imageIndex_) -> void
 {
@@ -1812,6 +1661,7 @@ auto cGenerateReportDialog::CreateXRayImageControls(wxWindow* parent_, wxStaticB
             bmp
         );
 
+    m_OpenXRayImageBtns[imageIndex_]->SetToolTip("Add an image to the X-Ray Test section (click again to remove it)");
     m_OpenXRayImageBtns[imageIndex_]->Bind
     (
         wxEVT_BUTTON,
@@ -1833,7 +1683,9 @@ auto cGenerateReportDialog::CreateXRayImageControls(wxWindow* parent_, wxStaticB
         (
             parent_,
             XRayImageCaptionTextCtrlIds[imageIndex_],
-            m_InputParameters->xRayImagesDefaultCaption[imageIndex_],
+            imageIndex_ < m_InputParameters->xRayImagesDefaultCaption.GetCount()
+                ? m_InputParameters->xRayImagesDefaultCaption[imageIndex_]
+                : wxString::Format("X-Ray image %zu", imageNumber),
             wxDefaultPosition,
             wxDefaultSize,
             wxTE_LEFT

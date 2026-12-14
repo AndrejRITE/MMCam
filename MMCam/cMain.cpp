@@ -9270,6 +9270,13 @@ auto cMain::FindSpotCenterCoordinates
 				}
 			}
 
+			// No half-maximum crossing (flat or noisy profile): use the maximum itself
+			if (leftFWHM == -1 || rightFWHM == -1)
+			{
+				leftFWHM = maxI;
+				rightFWHM = maxI;
+			}
+
 			*left = leftFWHM;
 			*right = rightFWHM;
 		};
@@ -9375,10 +9382,18 @@ auto cMain::ApplyFFCOnData
 	const int imgWidth
 ) -> void
 {
-	if (!inRawData || !inBlackData || !inWhiteData) return;
+	if (!inRawData || !inBlackData) return;
 	if (imgWidth <= 0) return;
 
 	const size_t N = static_cast<size_t>(imgWidth) * static_cast<size_t>(imgWidth);
+
+	// Without a white image only the dark image is subtracted (the circle series)
+	if (!inWhiteData)
+	{
+		for (size_t i = 0; i < N; ++i)
+			inRawData[i] = inRawData[i] > inBlackData[i] ? static_cast<unsigned short>(inRawData[i] - inBlackData[i]) : 0;
+		return;
+	}
 	const double meanDen = (m_ffMeanDenom > 0.0) ? m_ffMeanDenom : 1.0;
 
 	auto worker = [&](size_t begin, size_t end) noexcept {
@@ -9424,14 +9439,11 @@ auto cMain::RemoveBackgroundFromTheImage(wxString imagePath) -> void
 	wxImage image;
 
 	// Load the PNG image
-	if (!image.LoadFile(imagePath))
+	if (!image.LoadFile(imagePath, wxBITMAP_TYPE_PNG))
 	{
-		wxLogError("Failed to load image.");
+		wxLogError("Failed to load image: %s", imagePath);
 		return;
 	}
-
-	// Convert wxImage to wxBitmap for processing
-	wxBitmap bitmap(image);
 
 	int minX = image.GetWidth();
 	int minY = image.GetHeight();
@@ -9457,6 +9469,9 @@ auto cMain::RemoveBackgroundFromTheImage(wxString imagePath) -> void
 			}
 		}
 	}
+
+	// An all-white picture has nothing to crop to
+	if (maxX < minX || maxY < minY) return;
 
 	// Now, crop the image to remove the white border
 	wxImage croppedImage = image.GetSubImage(wxRect(minX, minY, maxX - minX + 1, maxY - minY + 1));
@@ -9520,7 +9535,7 @@ auto cMain::Create2DImageInGrayscale(unsigned short* const inData, const int img
 
 auto cMain::GeneratePDFReportUsingLatex
 (
-	wxString folderContainingTEXFile, 
+	wxString folderContainingTEXFile,
 	wxString folderWithData,
 	wxString pdfFileName,
 	const MainFrameVariables::ImagesFilePaths& imageFilePaths,
@@ -9528,240 +9543,186 @@ auto cMain::GeneratePDFReportUsingLatex
 	const wxString timeStamp
 ) -> wxString
 {
-	constexpr auto raise_exception_msg = [](int code) 
-	{
-		wxString title = "CMD execution error";
-		wxMessageBox(
-			wxT
-			(
-				"Failed to run CMD script. Error code: " + wxString::Format(wxT("%i"), code)
-			),
-			title,
-			wxICON_ERROR);
-	};
+	using ReportUtils::EscapeLatex;
 
-	wxString filename, sourceFilePath, destinationFilePath;
-
-	// Copy the TEX Template file
+	// Read the template
+	const auto templatePath = wxFileName(folderContainingTEXFile, "ReportTemplate.tex").GetFullPath();
+	wxString tex{};
 	{
-		wxDir dir(folderContainingTEXFile);
-		if (!dir.IsOpened())
+		wxFile in{};
+		if (!wxFileExists(templatePath) || !in.Open(templatePath) || !in.ReadAll(&tex, wxConvUTF8) || tex.IsEmpty())
 		{
-			wxPuts("Failed to open source directory.");
+			ShowReportError("The report template could not be read:\n" + templatePath);
 			return "";
 		}
-
-		bool found = dir.GetFirst(&filename, "*.tex", wxDIR_FILES); // Find first .tex file
-
-		if (!found) return "";
-
-		sourceFilePath = folderContainingTEXFile;
-		sourceFilePath += folderContainingTEXFile.EndsWith("\\") ? filename : "\\" + filename;
-
-		destinationFilePath = folderWithData;
-		destinationFilePath += folderWithData.EndsWith("\\") ? filename : "\\" + filename;
-
-		wxFileName file(destinationFilePath);
-		file.SetName(wxString("Report_") + timeStamp);
-		destinationFilePath = file.GetFullPath();
-
-		if (!wxCopyFile(sourceFilePath, destinationFilePath, true)) return ""; // Overwrite if exists
 	}
 
-	// Replace Content inside the TEX file
-	wxString placeholder = "{#ReportName}";
-	ReplacePlaceholderInTexFile(destinationFilePath, placeholder, reportParameters.reportName);
-	placeholder = "{#Customer}";
-	ReplacePlaceholderInTexFile(destinationFilePath, placeholder, reportParameters.customer);
-	placeholder = "{#Author}";
-	ReplacePlaceholderInTexFile(destinationFilePath, placeholder, reportParameters.author);
-	placeholder = "{#SerialNumber}";
-	ReplacePlaceholderInTexFile(destinationFilePath, placeholder, reportParameters.serialNumber);
-	placeholder = "{#OpticsProductNumber}";
-	ReplacePlaceholderInTexFile(destinationFilePath, placeholder, reportParameters.opticsProductNumber);
-	placeholder = "{#OpticsType}";
-	ReplacePlaceholderInTexFile(destinationFilePath, placeholder, reportParameters.opticsType);
+	// Pictures from elsewhere are copied into the working folder under plain names,
+	// so LaTeX never sees the user's paths (spaces, '#', '%', accented letters...)
+	auto bringIn = [&](const wxString& source, const wxString& targetName, wxString& texName) -> bool
+		{
+			wxFileName target(folderWithData, targetName);
+			target.SetExt(wxFileName(source).GetExt().Lower());
+			if (!wxFileExists(source) || !wxCopyFile(source, target.GetFullPath(), true))
+			{
+				ShowReportError("This picture could not be copied into the report:\n" + source);
+				return false;
+			}
+			texName = target.GetFullName();
+			return true;
+		};
 
-	// Double Parameters
-	{
-		placeholder = "{#Focus}";
-		ReplacePlaceholderInTexFile
-		(
-			destinationFilePath,
-			placeholder,
-			CameraPreviewVariables::CreateStringWithPrecision(reportParameters.focus, m_DecimalDigits)
-		);
-		placeholder = "{#Step}";
-		ReplacePlaceholderInTexFile
-		(
-			destinationFilePath,
-			placeholder,
-			CameraPreviewVariables::CreateStringWithPrecision(reportParameters.step, m_DecimalDigits)
-		);
-	}
+	// Generated pictures are already in the working folder (the LaTeX working directory)
+	auto local = [](const wxString& path) { return wxFileName(path).GetFullName(); };
 
-	// Int Parameters
-	{
-		placeholder = "{#FocusExposure}";
-		ReplacePlaceholderInTexFile
-		(
-			destinationFilePath,
-			placeholder,
-			wxString::Format(wxT("%i"), reportParameters.focusExposure)
-		);
+	auto replace = [&tex](const wxString& key, const wxString& value)
+		{
+			tex.Replace("{#" + key + "}", value);
+		};
 
-		placeholder = "{#CircleExposure}";
-		ReplacePlaceholderInTexFile
-		(
-			destinationFilePath,
-			placeholder,
-			wxString::Format(wxT("%i"), reportParameters.circleExposure)
-		);
-	}
+	auto insertAfterMarker = [&tex](const wxString& marker, const wxArrayString& blocks) -> bool
+		{
+			const auto markerPos = tex.find(marker);
+			if (markerPos == wxString::npos) return false;
+			auto lineEnd = tex.find('\n', markerPos);
+			lineEnd = lineEnd == wxString::npos ? tex.length() : lineEnd + 1;
 
-	// Paths
-	placeholder = "{#LogoImage}";
-	ReplacePlaceholderInTexFile(destinationFilePath, placeholder, ConvertToForwardSlashes(imageFilePaths.logoPath));
-	placeholder = "{#OpticsScheme}";
-	ReplacePlaceholderInTexFile(destinationFilePath, placeholder, ConvertToForwardSlashes(imageFilePaths.opticsScheme));
-	placeholder = "{#FWHMDiagram}";
-	ReplacePlaceholderInTexFile(destinationFilePath, placeholder, ConvertToForwardSlashes(imageFilePaths.fwhmPath));
-	placeholder = "{#GainDiagram}";
-	ReplacePlaceholderInTexFile(destinationFilePath, placeholder, ConvertToForwardSlashes(imageFilePaths.gainPath));
+			wxString text{};
+			for (const auto& block : blocks) text << block << "\n";
+			tex.insert(lineEnd, text);
+			return true;
+		};
 
+	// Text typed by the user
+	replace("ReportName", EscapeLatex(reportParameters.reportName));
+	replace("Customer", EscapeLatex(reportParameters.customer));
+	replace("Author", EscapeLatex(reportParameters.author));
+	replace("SerialNumber", EscapeLatex(reportParameters.serialNumber));
+	replace("OpticsProductNumber", EscapeLatex(reportParameters.opticsProductNumber));
+	replace("OpticsType", EscapeLatex(reportParameters.opticsType));
+
+	// Numbers
+	replace("Focus", CameraPreviewVariables::CreateStringWithPrecision(reportParameters.focus, m_DecimalDigits));
+	replace("Step", CameraPreviewVariables::CreateStringWithPrecision(reportParameters.step, m_DecimalDigits));
+	replace("FocusExposure", wxString::Format(wxT("%i"), reportParameters.focusExposure));
+	replace("CircleExposure", wxString::Format(wxT("%i"), reportParameters.circleExposure));
+
+	// Pictures
+	wxString texName{};
+	if (!bringIn(imageFilePaths.logoPath, "logo", texName)) return "";
+	replace("LogoImage", texName);
+	if (!bringIn(imageFilePaths.opticsScheme, "optics_scheme", texName)) return "";
+	replace("OpticsScheme", texName);
+
+	replace("FWHMDiagram", local(imageFilePaths.fwhmPath));
+	replace("GainDiagram", local(imageFilePaths.gainPath));
+
+	// Focus images, three per row and the best one ending its row
 	{
 		wxArrayString texBlocks;
 		int generateBlockCalls{};
-		// Optimal Position Images
-		for (auto i{ 0 }; i < imageFilePaths.optimalPositionArray.GetCount(); ++i)
+		for (size_t i{}; i < imageFilePaths.optimalPositionArray.GetCount(); ++i)
 		{
-			auto isPositiveNumber = reportParameters.optimalPositionsArray[i] > 0.0 ? true : false;
-			auto outSign = reportParameters.optimalPositionsArray[i] == reportParameters.focus ? wxString("= ") : (isPositiveNumber ? wxString("+") : wxString(""));
+			const auto position = reportParameters.optimalPositionsArray[i];
+			const auto isBest = position == reportParameters.focus;
+			const auto outSign = isBest ? wxString("= ") : (position > 0.0 ? wxString("+") : wxString(""));
 
 			texBlocks.Add(GenerateLatexSmallImageBlock
 			(
-				ConvertToForwardSlashes(imageFilePaths.optimalPositionArray[i]),
-				outSign + FormatNumber(reportParameters.optimalPositionsArray[i]),
-				reportParameters.optimalPositionsArray[i] == reportParameters.focus || generateBlockCalls == 2
+				local(imageFilePaths.optimalPositionArray[i]),
+				outSign + FormatNumber(position),
+				isBest || generateBlockCalls == 2
 			));
 
-			generateBlockCalls = generateBlockCalls == 2 || reportParameters.optimalPositionsArray[i] == reportParameters.focus ? 0 : ++generateBlockCalls;
+			generateBlockCalls = generateBlockCalls == 2 || isBest ? 0 : generateBlockCalls + 1;
 		}
-		wxString marker = "% BEGIN_FOCUSIMAGES";
-		InsertLatexAtMarker(destinationFilePath, marker, texBlocks);
+		if (!insertAfterMarker("% BEGIN_FOCUSIMAGES", texBlocks))
+		{
+			ShowReportError("The report template has no \"% BEGIN_FOCUSIMAGES\" marker:\n" + templatePath);
+			return "";
+		}
 	}
 
-	// Best Position
-	placeholder = "{#Best2DImage}";
-	ReplacePlaceholderInTexFile
-	(
-		destinationFilePath, 
-		placeholder, 
-		ConvertToForwardSlashes(imageFilePaths.best2DImage)
-	);
+	// Best position
+	replace("Best2DImage", local(imageFilePaths.best2DImage));
+	replace("Best3DImage", local(imageFilePaths.best3DImage));
+	replace("BestHorizontalProfile", local(imageFilePaths.bestHorizontalProfile));
+	replace("BestVerticalProfile", local(imageFilePaths.bestVerticalProfile));
+	replace("BestGreyscaleImage", local(imageFilePaths.bestGreyscaleImage));
 
-	placeholder = "{#Best3DImage}";
-	ReplacePlaceholderInTexFile
-	(
-		destinationFilePath, 
-		placeholder, 
-		ConvertToForwardSlashes(imageFilePaths.best3DImage)
-	);
+	// Circle positions
+	for (size_t i{}; i < imageFilePaths.circleArray.GetCount(); ++i)
+		replace(wxString::Format(wxT("CirclePosition%zu"), i + 1), local(imageFilePaths.circleArray[i]));
 
-	placeholder = "{#BestHorizontalProfile}";
-	ReplacePlaceholderInTexFile
-	(
-		destinationFilePath, 
-		placeholder, 
-		ConvertToForwardSlashes(imageFilePaths.bestHorizontalProfile)
-	);
-
-	placeholder = "{#BestVerticalProfile}";
-	ReplacePlaceholderInTexFile
-	(
-		destinationFilePath, 
-		placeholder, 
-		ConvertToForwardSlashes(imageFilePaths.bestVerticalProfile)
-	);
-
-	placeholder = "{#BestGreyscaleImage}";
-	ReplacePlaceholderInTexFile
-	(
-		destinationFilePath, 
-		placeholder, 
-		ConvertToForwardSlashes(imageFilePaths.bestGreyscaleImage)
-	);
-
-	// Circle Position
-	for (auto i{ 0 }; i < imageFilePaths.circleArray.GetCount(); ++i)
-	{
-		placeholder = "{#CirclePosition" + wxString::Format(wxT("%i"), i + 1) + "}";
-		ReplacePlaceholderInTexFile
-		(
-			destinationFilePath, 
-			placeholder, 
-			ConvertToForwardSlashes(imageFilePaths.circleArray[i])
-		);
-	}
-
-	// X-Ray Images
-	bool isXRayArrayEmpty{ true };
-
-	for (const auto& str : imageFilePaths.xRayArray)
-		isXRayArrayEmpty = str.IsEmpty();
-
-	if (!isXRayArrayEmpty)
+	// X-Ray images (optional)
+	if (!imageFilePaths.xRayArray.IsEmpty())
 	{
 		wxArrayString texBlocks;
-		wxString latex{};
-		latex << "\\newpage" << "\n";
-		latex << "\\section{X-Ray Test}" << "\n";
-		texBlocks.Add(latex);
+		texBlocks.Add("\\newpage\n\\section{X-Ray Test}");
 
-		for (auto i{ 0 }; i < imageFilePaths.xRayArray.GetCount(); ++i)
+		for (size_t i{}; i < imageFilePaths.xRayArray.GetCount(); ++i)
 		{
-			//if (i % 3 == 0)
-				//texBlocks.Add("\\newpage");
-
-			texBlocks.Add(GenerateLatexBigImageBlock
-			(
-				ConvertToForwardSlashes(imageFilePaths.xRayArray[i]), 
-				reportParameters.xRayImagesCaption[i]
-			));
+			if (!bringIn(imageFilePaths.xRayArray[i], wxString::Format("xray_%zu", i + 1), texName)) return "";
+			const auto caption = i < reportParameters.xRayImagesCaption.GetCount() ? reportParameters.xRayImagesCaption[i] : wxString();
+			texBlocks.Add(GenerateLatexBigImageBlock(texName, EscapeLatex(caption)));
 		}
-		wxString marker = "% BEGIN_XRAYIMAGES";
-		InsertLatexAtMarker(destinationFilePath, marker, texBlocks);
+
+		if (!insertAfterMarker("% BEGIN_XRAYIMAGES", texBlocks))
+		{
+			ShowReportError("The report template has no \"% BEGIN_XRAYIMAGES\" marker:\n" + templatePath);
+			return "";
+		}
 	}
 
-	//if (isXRayArrayEmpty)
-	//{
-	//	RemoveSectionFromFile(destinationFilePath, "% START_REMOVE", "% END_REMOVE");
-	//}
-	//else
-	//{
-	//	for (auto i{ 0 }; i < imageFilePaths.xRayArray.GetCount(); ++i)
-	//	{
-	//		placeholder = "{#XRayImage" + wxString::Format(wxT("%i"), i + 1) + "}";
-	//		ReplacePlaceholderInTexFile
-	//		(
-	//			destinationFilePath, 
-	//			placeholder, 
-	//			ConvertToForwardSlashes(imageFilePaths.xRayArray[i])
-	//		);
-	//	}
-	//}
+	// Every placeholder must have a value, otherwise LaTeX fails with a confusing message
+	{
+		const auto start = tex.find("{#");
+		if (start != wxString::npos)
+		{
+			const auto end = tex.find('}', start);
+			ShowReportError
+			(
+				"The report template contains a placeholder MMCam does not fill: " +
+				tex.Mid(start, end == wxString::npos ? 20 : end - start + 1) + "\n" + templatePath
+			);
+			return "";
+		}
+	}
 
-	if (!ExecuteLatex(destinationFilePath))
+	// Write the LaTeX file (UTF-8, so accented letters in names work)
+	const auto texPath = wxFileName(folderWithData, "Report_" + timeStamp + ".tex").GetFullPath();
+	{
+		wxFile out{};
+		if (!out.Create(texPath, true) || !out.Write(tex, wxConvUTF8))
+		{
+			ShowReportError("The LaTeX file could not be written:\n" + texPath);
+			return "";
+		}
+	}
+
+	if (!ExecuteLatex(texPath))
 		return "";
 
-	wxFileName file(destinationFilePath);
-	// Replacing *.tex extension to *.pdf
-	file.SetExt("pdf");
+	wxFileName builtPdf(texPath);
+	builtPdf.SetExt("pdf");
 
-	if (!wxRenameFile(file.GetFullPath(), pdfFileName, true))
+	// Move the PDF to the name the user chose
+	bool moved{};
+	{
+		wxLogNull noLog;
+		if (wxFileExists(pdfFileName)) wxRemoveFile(pdfFileName);
+		moved = wxRenameFile(builtPdf.GetFullPath(), pdfFileName, true);
+	}
+
+	if (!moved)
+	{
+		ShowReportError
+		(
+			"The report was created, but it could not be saved as:\n" + pdfFileName +
+			"\n\nIs that file open in a PDF viewer? The report is kept here:\n" + builtPdf.GetFullPath()
+		);
 		return "";
-
-	wxLaunchDefaultApplication(pdfFileName);
+	}
 
 	return pdfFileName;
 }
@@ -10285,20 +10246,8 @@ auto cMain::OnMedianBlueCheckBox(wxCommandEvent& evt) -> void
 	RewriteInitializationFile();
 }
 
-auto cMain::OnGenerateReportBtn(wxCommandEvent& evt) -> void
+auto cMain::OnGenerateReportBtn(wxCommandEvent& WXUNUSED(evt)) -> void
 {
-	constexpr auto raise_exception_msg = [](wxString disallowedCharacters) 
-		{
-			wxString title = "File path error";
-			wxMessageBox(
-				wxT
-				(
-					"Directory path contains disallowed characters: " + disallowedCharacters
-				),
-				title,
-				wxICON_ERROR);
-		};
-
 	if (m_CameraTabControls->startStopLiveCapturingTglBtn->GetValue())
 	{
 		// Stop acquisition
@@ -10315,21 +10264,15 @@ auto cMain::OnGenerateReportBtn(wxCommandEvent& evt) -> void
 		ProcessEvent(artStartStopMeasurementPressed);
 	}
 
-	wxString venvFolderName = ".venv";
-	wxString reportGeneratorPath = wxGetCwd();
-	auto reportGeneratorPathName = wxString("src\\ReportGenerator");
-	reportGeneratorPath += reportGeneratorPath.EndsWith("\\") ? reportGeneratorPathName : wxString("\\") + reportGeneratorPathName;
-	auto requirementsFileName = wxString("requirements.txt");
-	wxString requirementsPath = reportGeneratorPath;
-	requirementsPath += requirementsPath.EndsWith("\\") ? requirementsFileName : wxString("\\") + requirementsFileName;
-	wxString venvPath = reportGeneratorPath;
-	venvPath += venvPath.EndsWith("\\") ? venvFolderName : wxString("\\") + venvFolderName;
-
-	if (!IsVirtualEnvironmentAlreadyCreated(venvPath))
+	const wxString reportGeneratorPath = wxFileName(wxGetCwd(), wxEmptyString).GetPathWithSep() + "src\\ReportGenerator";
+	if (!wxFileExists(wxFileName(reportGeneratorPath, "ReportTemplate.tex").GetFullPath()))
 	{
-		if (!IsPythonInstalledOnTheCurrentMachine()) return;
-		if (!CreateVirtualEnvironment(venvPath, requirementsPath)) return;
-		if (!CheckLatexPresence()) return;
+		ShowReportError
+		(
+			"The report generator files were not found in:\n" + reportGeneratorPath +
+			"\n\nPlease reinstall MMCam."
+		);
+		return;
 	}
 
 	auto inputParameters = GenerateReportVariables::InputParameters();
@@ -10341,19 +10284,31 @@ auto cMain::OnGenerateReportBtn(wxCommandEvent& evt) -> void
 
 	if (inputParameters.pixelSizeUM <= 0.0)
 	{
-		wxMessageBox
+		ShowReportError
 		(
 			"The pixel size of the selected work station is not set (pixel_size_um must be > 0).\n"
-			"Please fix the work station file before generating a report.",
-			"Report generation",
-			wxICON_ERROR | wxOK,
-			this
+			"Please fix the work station file before generating a report."
 		);
 		return;
 	}
 
-	auto cropWindowSize =static_cast<int>(std::ceil(inputParameters.widthROIMM / (inputParameters.pixelSizeUM / 1000.0)));
-	auto cropCircleWindowSize = static_cast<int>(std::ceil(inputParameters.widthCircleROIMM / (inputParameters.pixelSizeUM / 1000.0)));
+	const auto cropWindowSize = static_cast<int>(std::ceil(inputParameters.widthROIMM / (inputParameters.pixelSizeUM / 1000.0)));
+	const auto cropCircleWindowSize = static_cast<int>(std::ceil(inputParameters.widthCircleROIMM / (inputParameters.pixelSizeUM / 1000.0)));
+	constexpr int minimumCropWindowSize = 8;
+
+	if (cropWindowSize < minimumCropWindowSize || cropCircleWindowSize < minimumCropWindowSize)
+	{
+		ShowReportError
+		(
+			wxString::Format
+			(
+				"The report crop sizes are too small: %.3f mm (%d px) and %.3f mm (%d px) for the circles.\n"
+				"Please set larger crop sizes in the settings.",
+				inputParameters.widthROIMM, cropWindowSize, inputParameters.widthCircleROIMM, cropCircleWindowSize
+			)
+		);
+		return;
+	}
 
 	cGenerateReportDialog dialog
 	(
@@ -10361,705 +10316,700 @@ auto cMain::OnGenerateReportBtn(wxCommandEvent& evt) -> void
 		inputParameters
 	);
 
-	auto retCode = dialog.ShowModal();
-	if (retCode == wxID_CANCEL) return;
+	if (dialog.ShowModal() != wxID_OK) return;
 
 	auto reportParameters = dialog.GetReportParameters();
 
-	wxString outDirName{}, outFileName{};;
-	wxString outDirWithFileName{};
-
-#ifndef _DEBUG
-	wxBusyCursor busy;
-#endif // !_DEBUG
+	wxString outDirName{}, outDirWithFileName{};
 
 #ifdef _DEBUG
 	outDirName = wxString("D:\\Projects\\RIGAKU\\MMCam\\MMCam\\src\\dbg_fld");
-	outFileName = wxString("Test.pdf");
-	outDirWithFileName = outDirName;
-	outDirWithFileName += outDirName.EndsWith("\\") ? outFileName : wxString("\\") + outFileName;
+	outDirWithFileName = wxFileName(outDirName, "Test.pdf").GetFullPath();
 #else
-	wxFileDialog save_dialog
-	(
-		NULL,
-		"Set output file name",
-		"",
-		outFileName,
-		"PDF files (*.pdf)|*.pdf",
-		wxFD_SAVE | wxFD_OVERWRITE_PROMPT
-	);
+	{
+		// Suggest "<product number>_<serial number>_<date>.pdf"
+		wxString defaultName = reportParameters.opticsProductNumber.Strip(wxString::both);
+		const auto serial = reportParameters.serialNumber.Strip(wxString::both);
+		if (!serial.IsEmpty()) defaultName << (defaultName.IsEmpty() ? "" : "_") << serial;
+		defaultName << (defaultName.IsEmpty() ? "Report_" : "_") << wxDateTime::Now().Format("%Y-%m-%d");
+		for (const auto ch : wxFileName::GetForbiddenChars())
+			defaultName.Replace(wxString(ch), "_");
 
-	if (save_dialog.ShowModal() == wxID_CANCEL)
-		return;
-	outDirWithFileName = save_dialog.GetPath();
-	wxFileName fileName(outDirWithFileName);
-	outDirName = fileName.GetPath();
+		wxFileDialog save_dialog
+		(
+			this,
+			"Save the report as",
+			wxEmptyString,
+			defaultName + ".pdf",
+			"PDF files (*.pdf)|*.pdf",
+			wxFD_SAVE | wxFD_OVERWRITE_PROMPT
+		);
+
+		if (save_dialog.ShowModal() == wxID_CANCEL)
+			return;
+
+		outDirWithFileName = save_dialog.GetPath();
+		if (!outDirWithFileName.Lower().EndsWith(".pdf")) outDirWithFileName += ".pdf";
+		outDirName = wxFileName(outDirWithFileName).GetPath();
+	}
 #endif // _DEBUG
 
-	//auto disallowedCharacters = CheckForDisallowedCharacters(outDirName);
-	//if (!disallowedCharacters.IsEmpty())
-	//{
-	//	raise_exception_msg(disallowedCharacters);
-	//	return;
-	//}
-
-	MainFrameVariables::ImagesFilePaths imageFilePaths{};
-
-	// Logo Path
+	// A PDF that is open in a viewer cannot be replaced: say so now, not after the whole run
+	if (wxFileExists(outDirWithFileName))
 	{
-		auto logoPath = reportGeneratorPath;
-		auto logoName = wxString("logo.png");
-		logoPath += reportGeneratorPath.EndsWith("\\") ? logoName : wxString("\\") + logoName;
-		wxFileName file(logoPath);
-		imageFilePaths.logoPath = file.GetFullPath();
-	}
-
-	// Optics Scheme
-	imageFilePaths.opticsScheme = dialog.GetOpticsSchemePath();
-	imageFilePaths.xRayArray = dialog.GetXRayImagesPaths();
-
-	// Create outputImages folder
-	wxDateTime nowDateTime = wxDateTime::Now();
-	wxString timestamp = nowDateTime.Format(wxT("%d_%m_%Y_%H_%M_%S"));
-	auto outTempDirName = wxString("ReportGeneration_" + timestamp + "\\");
-
-	// Format the date and time
-	auto tempFolderPath = outDirName;
-	tempFolderPath += outDirName.EndsWith("\\") ? outTempDirName : wxString("\\") + outTempDirName;
-	wxFileName tempFolder(tempFolderPath);
-
-	// Check if the folder exists
-	if (!tempFolder.DirExists()) 
-	{
-		// Try to create the folder
-		if (!wxFileName::Mkdir(tempFolderPath, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) 
+		wxFile probe{};
+		bool isLocked{};
+		{
+			wxLogNull noLog;
+			isLocked = !probe.Open(outDirWithFileName, wxFile::read_write);
+		}
+		if (isLocked)
+		{
+			ShowReportError
+			(
+				"The file cannot be replaced, probably because it is open in a PDF viewer:\n" + outDirWithFileName +
+				"\n\nClose it, or choose another file name, and try again."
+			);
 			return;
-	}
-
-	auto origBlackImagePath = dialog.GetOriginalBlackImagePath();
-	auto origWhiteImagePath = dialog.GetOriginalWhiteImagePath();
-	auto imagesForCalculationPath = dialog.GetImagesForCalculationPaths();
-
-	auto circleBlackImagePath = dialog.GetCircleBlackImagePath();
-	auto circleImagesForCalculationPath = dialog.GetCircleImagesForCalculationPaths();
-
-	cv::Mat originalWhiteImage = cv::imread(origWhiteImagePath.ToStdString(), cv::IMREAD_UNCHANGED);
-	cv::Mat originalBlackImage = cv::imread(origBlackImagePath.ToStdString(), cv::IMREAD_UNCHANGED);
-
-	cv::Mat circleBlackImage = cv::imread(circleBlackImagePath.ToStdString(), cv::IMREAD_UNCHANGED);
-
-	auto croppedRAWData = std::make_unique<unsigned short[]>(cropWindowSize * cropWindowSize);
-	auto croppedBlackRAWData = std::make_unique<unsigned short[]>(cropWindowSize * cropWindowSize);
-	auto croppedWhiteRAWData = std::make_unique<unsigned short[]>(cropWindowSize * cropWindowSize);
-	auto bestCroppedRAWData = std::make_unique<unsigned short[]>(cropWindowSize * cropWindowSize);
-
-	auto horizontalFWHM = std::make_unique<double[]>(imagesForCalculationPath.GetCount());
-	auto verticalFWHM = std::make_unique<double[]>(imagesForCalculationPath.GetCount());
-
-	auto gainMax = std::make_unique<double[]>(imagesForCalculationPath.GetCount());
-	auto gainFWHM = std::make_unique<double[]>(imagesForCalculationPath.GetCount());
-
-	auto bestHorizontalIntensityProfile = std::make_unique<unsigned short[]>(cropWindowSize);
-	auto bestVerticalIntensityProfile = std::make_unique<unsigned short[]>(cropWindowSize);
-
-	int bestXPos{}, bestYPos{};
-	int i{};
-	wxArrayString originalImagesPathArray{}, circleImagesPathArray{};
-	double bestGainMax{};
-	int bestPosInGain{};
-	auto bestFocusPos{ reportParameters.start };
-	auto bestI{ i };
-	int lineProfileX{}, lineProfileY{};
-	double bestHorizontalFWHM{}, bestVerticalFWHM{};
-
-    for (const auto& filePath : imagesForCalculationPath)
-    {
-		if (!wxFileName::FileExists(filePath)) continue;
-		cv::Mat rawImage = cv::imread(filePath.ToStdString(), cv::IMREAD_UNCHANGED);
-		if (rawImage.size() != originalBlackImage.size() || rawImage.type() != originalBlackImage.type()) continue;
-
-		FindSpotCenterCoordinates(rawImage, &bestXPos, &bestYPos);
-		if (bestXPos - cropWindowSize / 2 < 0 || bestXPos + cropWindowSize / 2 >= rawImage.cols
-			|| bestYPos - cropWindowSize / 2 < 0 || bestYPos + cropWindowSize / 2 >= rawImage.rows) continue;
-
-		auto startX = bestXPos - cropWindowSize / 2;
-		auto startY = bestYPos - cropWindowSize / 2;
-
-		// RAW Data
-		CropDataIntoArray
-		(
-			rawImage, 
-			startX, 
-			startY, 
-			cropWindowSize, 
-			croppedRAWData.get()
-		);
-
-		// Black FFC RAW Data
-		CropDataIntoArray
-		(
-			originalBlackImage, 
-			startX, 
-			startY, 
-			cropWindowSize, 
-			croppedBlackRAWData.get()
-		);
-
-		// White FFC RAW Data
-		CropDataIntoArray
-		(
-			originalWhiteImage, 
-			startX, 
-			startY, 
-			cropWindowSize, 
-			croppedWhiteRAWData.get()
-		);
-
-		gainMax[i] = FindGainMaxInArrayData
-		(
-			croppedRAWData.get(), 
-			croppedWhiteRAWData.get(), 
-			cropWindowSize
-		);
-
-		ApplyFFCOnData
-		(
-			croppedRAWData.get(), 
-			croppedBlackRAWData.get(), 
-			croppedWhiteRAWData.get(), 
-			cropWindowSize
-		);
-
-
-		auto horizontalSumArray = std::make_unique<unsigned int[]>(cropWindowSize);
-		auto verticalSumArray = std::make_unique<unsigned int[]>(cropWindowSize);
-
-		PostprocessingAlgorithms::CalculateSumVertically(croppedRAWData.get(), cropWindowSize, cropWindowSize, horizontalSumArray.get());
-		verticalFWHM[i] = PostprocessingAlgorithms::CalculateVerticalFWHM
-			(
-				croppedRAWData.get(),
-				horizontalSumArray.get(), 
-				cropWindowSize,
-				cropWindowSize
-			);
-		verticalFWHM[i] = verticalFWHM[i] == - 1.0 ? 0.0 : verticalFWHM[i];
-		verticalFWHM[i] *= inputParameters.pixelSizeUM;
-
-		PostprocessingAlgorithms::CalculateSumHorizontally(croppedRAWData.get(), cropWindowSize, cropWindowSize, verticalSumArray.get());
-		horizontalFWHM[i] = PostprocessingAlgorithms::CalculateHorizontalFWHM
-			(
-				croppedRAWData.get(),
-				verticalSumArray.get(), 
-				cropWindowSize,
-				cropWindowSize
-			);
-		horizontalFWHM[i] = horizontalFWHM[i] == - 1.0 ? 0.0 : horizontalFWHM[i];
-		horizontalFWHM[i] *= inputParameters.pixelSizeUM;
-
-		if (gainMax[i] > bestGainMax)
-		{
-			bestGainMax = gainMax[i];
-			bestPosInGain = i;
-			bestFocusPos = reportParameters.start + i * reportParameters.step;
-			lineProfileX = bestXPos - startX;
-			lineProfileY = bestYPos - startY;
-			bestHorizontalFWHM = horizontalFWHM[i];
-			bestVerticalFWHM = verticalFWHM[i];
-
-			reportParameters.focus = reportParameters.start + i * reportParameters.step;
-			bestI = i;
-
-			memcpy(bestCroppedRAWData.get(), croppedRAWData.get(), sizeof(unsigned short) * cropWindowSize * cropWindowSize);
-
-			// Copying Horizontal Intensity Profile
-			memcpy(bestHorizontalIntensityProfile.get(), croppedRAWData.get() + cropWindowSize * lineProfileY, sizeof(unsigned short) * cropWindowSize);
-
-			// Copying Vertical Intensity Profile
-			for (auto y{0}; y < cropWindowSize; ++y)
-				bestVerticalIntensityProfile[y] = croppedRAWData[y * cropWindowSize + lineProfileX];
 		}
-
-		gainFWHM[i] = FindGainFWHMInArrayData
-		(
-			croppedRAWData.get(), 
-			croppedWhiteRAWData.get(), 
-			cropWindowSize
-		);
-
-        wxFileName file(filePath);
-		file.SetExt("png");
-        auto correctedFileName = wxString("ffc_") + file.GetFullName();
-		auto correctedFileNameWithPath = tempFolderPath + correctedFileName;
-		originalImagesPathArray.Add(correctedFileNameWithPath);
-		imageFilePaths.optimalPositionArray.Add(correctedFileNameWithPath);
-
-		WriteTempJSONImageDataToTXTFile
-		(
-			croppedRAWData.get(), 
-			cropWindowSize, 
-			cropWindowSize, 
-			"plasma",
-			inputParameters.pixelSizeUM,
-			correctedFileNameWithPath
-		);
-
-		++i;
-    }
-
-//#ifndef _DEBUG
-	if (!Invoke2DPlotsCreation(originalImagesPathArray)) return;
-	for (const auto& imagePath : originalImagesPathArray)
-	{
-		wxFileName file(imagePath);
-		file.SetExt("png");
-		RemoveBackgroundFromTheImage(file.GetFullPath());
 	}
-//#endif // DEBUG
 
-//#ifndef _DEBUG
-	// Best Position Plots Creation
+	// Working folder for the plots and the LaTeX file, next to the PDF
+	const wxString timestamp = wxDateTime::Now().Format(wxT("%d_%m_%Y_%H_%M_%S"));
+	const wxString tempFolderPath = wxFileName(outDirName, wxEmptyString).GetPathWithSep() + "ReportGeneration_" + timestamp + "\\";
+
+	if (!wxFileName::Mkdir(tempFolderPath, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL))
 	{
-		auto best2DFileNameWithPath = tempFolderPath + "best2D.png";
-		wxFileName file(best2DFileNameWithPath);
-		imageFilePaths.best2DImage = file.GetFullPath();
-		
-		// 2D Image
+		ShowReportError("The working folder could not be created:\n" + tempFolderPath + "\n\nPlease choose a folder you can write to.");
+		return;
+	}
+
+	// The working folder is removed unless the report was built (or LaTeX failed, then its log is useful)
+	struct WorkingFolderGuard
+	{
+		wxString path{};
+		bool keep{};
+		~WorkingFolderGuard()
 		{
-			WriteTempJSONImageDataToTXTFile
-			(
-				bestCroppedRAWData.get(),
-				cropWindowSize,
-				cropWindowSize,
-				"plasma",
-				inputParameters.pixelSizeUM,
-				file.GetFullPath()
-			);
-
-			file.SetExt("txt");
-			wxArrayString arrStr{};
-			arrStr.Add(file.GetFullPath());
-			if (!Invoke2DPlotsCreation(arrStr)) return;
-			file.SetExt("png");
-			RemoveBackgroundFromTheImage(file.GetFullPath());
+			if (keep || path.IsEmpty()) return;
+			wxLogNull noLog;
+			wxFileName::Rmdir(path, wxPATH_RMDIR_RECURSIVE);
 		}
+	} workingFolder{ tempFolderPath };
 
-		// 3D Image
-		{
-			file.SetFullName("best3D.png");
-			imageFilePaths.best3DImage = file.GetFullPath();
-
-			WriteTempJSONImageDataToTXTFile
-			(
-				bestCroppedRAWData.get(),
-				cropWindowSize,
-				cropWindowSize,
-				"plasma",
-				inputParameters.pixelSizeUM,
-				file.GetFullPath()
-			);
-
-			file.SetExt("txt");
-			if (!InvokePlotGraphCreation("plot3DGraph", file.GetFullPath())) return;
-			file.SetExt("png");
-			RemoveBackgroundFromTheImage(file.GetFullPath());
-		}
-
-		// Horizontal Intensity Profile
-		{
-			file.SetFullName("bestHorizontalProfile.png");
-			imageFilePaths.bestHorizontalProfile = file.GetFullPath();
-
-			// Generating Horizontal (X) array
-			auto bestHorizontalIntensityProfileX = std::make_unique<double[]>(cropWindowSize);
-			{
-				for (auto i{ 0 }; i < cropWindowSize; ++i)
-					bestHorizontalIntensityProfileX[i] = (i - lineProfileX) * (inputParameters.pixelSizeUM / 1000.0);
-			}
-
-			auto title = wxString("Horizontal FWHM = ");
-			title += CameraPreviewVariables::CreateStringWithPrecision(bestHorizontalFWHM, 2);
-			title += " [um]";
-			WriteTempJSONLineProfileDataToTXTFile
-			(
-				bestHorizontalIntensityProfile.get(),
-				bestHorizontalIntensityProfileX.get(),
-				cropWindowSize,
-				title.ToStdString(),
-				"Distance [mm]",
-				"Intensity [a.u.]",
-				"#ed1c24",
-				file.GetFullPath()
-			);
-
-			file.SetExt("txt");
-			if (!InvokePlotGraphCreation("plotLineProfileGraph", file.GetFullPath())) return;
-
-			file.SetExt("png");
-			RemoveBackgroundFromTheImage(file.GetFullPath());
-		}
-
-		// Vertical Intensity Profile
-		{
-			file.SetFullName("bestVerticalProfile.png");
-			imageFilePaths.bestVerticalProfile = file.GetFullPath();
-
-			// Generating Horizontal (X) array
-			auto bestVerticalIntensityProfileX = std::make_unique<double[]>(cropWindowSize);
-			{
-				for (auto i{ 0 }; i < cropWindowSize; ++i)
-					bestVerticalIntensityProfileX[i] = (i - lineProfileY) * (inputParameters.pixelSizeUM / 1000.0);
-			}
-
-			auto title = wxString("Vertical FWHM = ");
-			title += CameraPreviewVariables::CreateStringWithPrecision(bestVerticalFWHM, 2);
-			title += " [um]";
-			WriteTempJSONLineProfileDataToTXTFile
-			(
-				bestVerticalIntensityProfile.get(),
-				bestVerticalIntensityProfileX.get(),
-				cropWindowSize,
-				title.ToStdString(),
-				"Distance [mm]",
-				"Intensity [a.u.]",
-				"#ed1c24",
-				file.GetFullPath()
-			);
-
-			file.SetExt("txt");
-			if (!InvokePlotGraphCreation("plotLineProfileGraph", file.GetFullPath())) return;
-
-			file.SetExt("png");
-			RemoveBackgroundFromTheImage(file.GetFullPath());
-		}
-
-		// Grayscale Image
-		{
-			file.SetFullName("bestGreyscale.png");
-			imageFilePaths.bestGreyscaleImage = file.GetFullPath();
-
-			auto croppGreyscaleImageWidth = static_cast<int>(std::max(bestHorizontalFWHM, bestVerticalFWHM));
-			croppGreyscaleImageWidth *= 2;
-
-			auto startX = lineProfileX - croppGreyscaleImageWidth / 2;
-			auto startY = lineProfileY - croppGreyscaleImageWidth / 2;
-			
-			auto croppedGreyscaleImageData = std::make_unique<unsigned short[]>(croppGreyscaleImageWidth * croppGreyscaleImageWidth);
-
-			CropDataIntoArray
-			(
-				bestCroppedRAWData.get(), 
-				cropWindowSize, 
-				startX, 
-				startY, 
-				croppGreyscaleImageWidth, 
-				croppedGreyscaleImageData.get()
-			);
-
-			WriteTempJSONImageDataToTXTFile
-			(
-				croppedGreyscaleImageData.get(),
-				croppGreyscaleImageWidth,
-				croppGreyscaleImageWidth,
-				"gist_yarg",
-				inputParameters.pixelSizeUM,
-				file.GetFullPath()
-			);
-
-			file.SetExt("txt");
-			wxArrayString arrStr{};
-			arrStr.Add(file.GetFullPath());
-			if (!Invoke2DPlotsCreation(arrStr)) return;
-
-			file.SetExt("png");
-			RemoveBackgroundFromTheImage(file.GetFullPath());
-
-			//auto bmp = Create2DImageInGrayscale(croppedRAWData.get(), cropWindowSize);
-			//if (!bmp.SaveFile(file.GetFullPath(), wxBITMAP_TYPE_PNG)) return;
-		}
-
-	}
-//#endif // !_DEBUG
-
-//#ifndef _DEBUG
-	// FWHM Plot Creation
-	{
-		auto fwhmFileName = tempFolderPath + "fwhm_data.png";
-		wxFileName file(fwhmFileName);
-
-		imageFilePaths.fwhmPath = file.GetFullPath();
-
-		WriteTempJSONDataToTXTFile
-		(
-			horizontalFWHM.get(),
-			"Horizontal",
-			"b",
-			"Focal length [mm]",
-			verticalFWHM.get(),
-			"Vertical",
-			"g",
-			"FWHM [um]",
-			imagesForCalculationPath.GetCount(),
-			reportParameters.start,
-			reportParameters.step,
-			bestPosInGain,
-			file.GetFullPath()
-		);
-
-
-		//file.SetExt("bmp");
-		file.SetExt("txt");
-		if (!InvokePlotGraphCreation("plotGraph", file.GetFullPath())) return;
-
-		file.SetExt("png");
-		RemoveBackgroundFromTheImage(file.GetFullPath());
-	}
-
-	// Gain Plot Creation
-	{
-		auto gainFileName = tempFolderPath + "gain_data.png";
-		wxFileName file(gainFileName);
-
-		imageFilePaths.gainPath = file.GetFullPath();
-
-		WriteTempJSONDataToTXTFile
-		(
-			gainMax.get(),
-			"Gain MAX",
-			"c",
-			"Focal length [mm]",
-			gainFWHM.get(),
-			"Gain FWHM",
-			"m",
-			"Gain [a.u.]",
-			imagesForCalculationPath.GetCount(),
-			reportParameters.start,
-			reportParameters.step,
-			bestPosInGain,
-			file.GetFullPath()
-		);
-
-
-		//file.SetExt("bmp");
-		file.SetExt("txt");
-		if (!InvokePlotGraphCreation("plotGraph", file.GetFullPath())) return;
-
-		file.SetExt("png");
-		RemoveBackgroundFromTheImage(file.GetFullPath());
-	}
-//#endif // _DEBUG
-
-//#ifndef _DEBUG
-	// Circles
-	i = 0;
-
-	croppedRAWData = std::make_unique<unsigned short[]>(cropCircleWindowSize * cropCircleWindowSize);
-	croppedBlackRAWData = std::make_unique<unsigned short[]>(cropCircleWindowSize * cropCircleWindowSize);
-	croppedWhiteRAWData  = std::make_unique<unsigned short[]>(cropCircleWindowSize * cropCircleWindowSize);
-
-    for (const auto& filePath : circleImagesForCalculationPath)
-    {
-		if (!wxFileName::FileExists(filePath)) continue;
-		cv::Mat rawImage = cv::imread(filePath.ToStdString(), cv::IMREAD_UNCHANGED);
-		if (rawImage.size() != circleBlackImage.size() || rawImage.type() != circleBlackImage.type()) continue;
-
-		FindSpotCenterCoordinates(rawImage, &bestXPos, &bestYPos);
-		if (bestXPos - cropCircleWindowSize / 2 < 0 || bestXPos + cropCircleWindowSize / 2 >= rawImage.cols
-			|| bestYPos - cropCircleWindowSize / 2 < 0 || bestYPos + cropCircleWindowSize / 2 >= rawImage.rows) continue;
-
-		auto startX = bestXPos - cropCircleWindowSize / 2;
-		auto startY = bestYPos - cropCircleWindowSize / 2;
-
-		// RAW Data
-		CropDataIntoArray
-		(
-			rawImage, 
-			startX, 
-			startY, 
-			cropCircleWindowSize, 
-			croppedRAWData.get()
-		);
-
-		// Black FFC RAW Data
-		CropDataIntoArray
-		(
-			circleBlackImage, 
-			startX, 
-			startY, 
-			cropCircleWindowSize, 
-			croppedBlackRAWData.get()
-		);
-
-		ApplyFFCOnData
-		(
-			croppedRAWData.get(), 
-			croppedBlackRAWData.get(), 
-			croppedWhiteRAWData.get(), 
-			cropCircleWindowSize
-		);
-
-        wxFileName file(filePath);
-		file.SetExt("png");
-        auto correctedFileName = wxString("ffc_circle_") + file.GetFullName();
-		auto correctedFileNameWithPath = tempFolderPath + correctedFileName;
-		circleImagesPathArray.Add(correctedFileNameWithPath);
-		imageFilePaths.circleArray.Add(correctedFileNameWithPath);
-
-		WriteTempJSONImageDataToTXTFile
-		(
-			croppedRAWData.get(), 
-			cropCircleWindowSize, 
-			cropCircleWindowSize, 
-			"plasma",
-			inputParameters.pixelSizeUM,
-			correctedFileNameWithPath
-		);
-
-		++i;
-    }
-
-	// Replace the seventh image for the original one
-	imageFilePaths.circleArray[6] = imageFilePaths.best2DImage;
-//#endif // _DEBUG
-
-//#ifndef _DEBUG
-	if (!Invoke2DPlotsCreation(circleImagesPathArray)) return;
-	for (const auto& imagePath : circleImagesPathArray)
-	{
-		wxFileName file(imagePath);
-		file.SetExt("png");
-		RemoveBackgroundFromTheImage(file.GetFullPath());
-	}
-//#endif // DEBUG
-
-	// Fill Optimal Positions Array
-	reportParameters.optimalPositionsArray = std::make_unique<double[]>(imagesForCalculationPath.GetCount());
-	for (i = 0; i < imagesForCalculationPath.GetCount(); ++i)
-	{
-		reportParameters.optimalPositionsArray[i] = (i - bestI) * reportParameters.step;
-		if (i == bestI)
-			reportParameters.optimalPositionsArray[i] = reportParameters.focus;
-	}
-
-	auto reportFilePath = GeneratePDFReportUsingLatex
+	wxProgressDialog progress
 	(
-		reportGeneratorPath, 
-		tempFolder.GetFullPath(),
-		outDirWithFileName,
-		imageFilePaths,
-		reportParameters,
-		timestamp
+		"Generate Report",
+		"Checking the report tools...",
+		100,
+		this,
+		wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT | wxPD_ELAPSED_TIME
 	);
+	progress.SetMinSize(FromDIP(wxSize(460, -1)));
+	progress.Fit();
 
-	// Remove all unnecessary files from the destination folder
+	// false when the user pressed Cancel
+	auto step = [&progress](int percent, const wxString& message) -> bool
+		{
+			return progress.Update(std::clamp(percent, 0, 99), message);
+		};
+
+	const auto imagesForCalculationPath = dialog.GetImagesForCalculationPaths();
+	const auto circleImagesForCalculationPath = dialog.GetCircleImagesForCalculationPaths();
+	const auto imagesCount = static_cast<int>(imagesForCalculationPath.GetCount());
+	const auto circleImagesCount = static_cast<int>(circleImagesForCalculationPath.GetCount());
+
+	try
 	{
-		wxArrayString extensionsToRemove{};
-		extensionsToRemove.Add("txt");
-		extensionsToRemove.Add("aux");
-		extensionsToRemove.Add("log");
+		/* ------------------------------ Tools ------------------------------ */
+		if (!step(1, "Checking Python...")) return;
+		if (!EnsureReportPythonEnvironment(reportGeneratorPath, progress)) return;
 
-		RemoveAllUnnecessaryFilesFromFolder(tempFolder.GetFullPath(), extensionsToRemove);
+		if (!step(4, "Checking LaTeX...")) return;
+		if (!IsLatexAvailable())
+		{
+			ShowReportError
+			(
+				"LaTeX (pdflatex) was not found.\n\n"
+				"Please install MiKTeX (https://miktex.org) and make sure pdflatex is on the PATH, then try again."
+			);
+			return;
+		}
+
+		/* ------------------------- Reference images ------------------------ */
+		if (!step(5, "Loading the reference images...")) return;
+
+		auto loadReference = [&](const wxString& path, const wxString& name, cv::Mat& image) -> bool
+			{
+				image = ReportUtils::ReadImage(path, cv::IMREAD_UNCHANGED);
+				if (image.empty() || image.type() != CV_16UC1)
+				{
+					ShowReportError("The " + name + " could not be read as a 16-bit greyscale image:\n" + path);
+					return false;
+				}
+				return true;
+			};
+
+		cv::Mat originalWhiteImage{}, originalBlackImage{}, circleBlackImage{};
+		if (!loadReference(dialog.GetOriginalWhiteImagePath(), "original white image", originalWhiteImage)) return;
+		if (!loadReference(dialog.GetOriginalBlackImagePath(), "original black image", originalBlackImage)) return;
+		if (!loadReference(dialog.GetCircleBlackImagePath(), "circle black image", circleBlackImage)) return;
+
+		if (originalWhiteImage.size() != originalBlackImage.size())
+		{
+			ShowReportError("The original black and white images have different sizes.");
+			return;
+		}
+
+		auto checkCropFits = [&](int window, double windowMM, const cv::Mat& image, const wxString& what) -> bool
+			{
+				if (window <= image.cols && window <= image.rows) return true;
+				ShowReportError
+				(
+					wxString::Format
+					(
+						"The %s crop size (%.3f mm = %d px) is larger than the images (%d x %d px).\n"
+						"Please reduce it in the settings.",
+						what, windowMM, window, image.cols, image.rows
+					)
+				);
+				return false;
+			};
+		if (!checkCropFits(cropWindowSize, inputParameters.widthROIMM, originalBlackImage, "focus")) return;
+		if (!checkCropFits(cropCircleWindowSize, inputParameters.widthCircleROIMM, circleBlackImage, "circle")) return;
+
+		if (imagesCount < 1 || circleImagesCount < 1)
+		{
+			ShowReportError("No measurement images were selected.");
+			return;
+		}
+
+		// Crop window around the spot centre, kept inside the image
+		auto cropStart = [](int centre, int window, int imageSize) -> int
+			{
+				return std::clamp(centre - window / 2, 0, std::max(0, imageSize - window));
+			};
+
+		MainFrameVariables::ImagesFilePaths imageFilePaths{};
+		imageFilePaths.logoPath = wxFileName(reportGeneratorPath, "logo.png").GetFullPath();
+		imageFilePaths.opticsScheme = dialog.GetOpticsSchemePath();
+		imageFilePaths.xRayArray = dialog.GetXRayImagesPaths();
+
+		auto txtFor = [](const wxString& pngPath) -> wxString
+			{
+				wxFileName file(pngPath);
+				file.SetExt("txt");
+				return file.GetFullPath();
+			};
+
+		/* --------------------------- Focus series -------------------------- */
+		const auto cropPixels = static_cast<size_t>(cropWindowSize) * cropWindowSize;
+		auto croppedRAWData = std::make_unique<unsigned short[]>(cropPixels);
+		auto croppedBlackRAWData = std::make_unique<unsigned short[]>(cropPixels);
+		auto croppedWhiteRAWData = std::make_unique<unsigned short[]>(cropPixels);
+		auto bestCroppedRAWData = std::make_unique<unsigned short[]>(cropPixels);
+		auto darkSubtractedRAWData = std::make_unique<unsigned short[]>(cropPixels);
+
+		auto horizontalFWHM = std::make_unique<double[]>(imagesCount);
+		auto verticalFWHM = std::make_unique<double[]>(imagesCount);
+		auto gainMax = std::make_unique<double[]>(imagesCount);
+		auto gainFWHM = std::make_unique<double[]>(imagesCount);
+
+		auto bestHorizontalIntensityProfile = std::make_unique<unsigned short[]>(cropWindowSize);
+		auto bestVerticalIntensityProfile = std::make_unique<unsigned short[]>(cropWindowSize);
+
+		double bestGainMax{ -1.0 };
+		int bestI{};
+		int lineProfileX{ cropWindowSize / 2 }, lineProfileY{ cropWindowSize / 2 };
+		double bestHorizontalFWHM{}, bestVerticalFWHM{};
+		reportParameters.focus = reportParameters.start;
+
+		wxArrayString plots2D{};
+		wxString problems{};
+
+		for (int i = 0; i < imagesCount; ++i)
+		{
+			const auto& filePath = imagesForCalculationPath[i];
+			const auto fileName = wxFileName(filePath).GetFullName();
+
+			if (!step(5 + 30 * i / imagesCount, wxString::Format("Analysing focus image %d of %d...\n%s", i + 1, imagesCount, fileName)))
+				return;
+
+			cv::Mat rawImage = ReportUtils::ReadImage(filePath, cv::IMREAD_UNCHANGED);
+			if (rawImage.empty())
+			{
+				problems << "- " << fileName << ": could not be read\n";
+				continue;
+			}
+			if (rawImage.size() != originalBlackImage.size() || rawImage.type() != originalBlackImage.type())
+			{
+				problems << "- " << fileName << ": size or bit depth differs from the black image\n";
+				continue;
+			}
+
+			int spotX{}, spotY{};
+			FindSpotCenterCoordinates(rawImage, &spotX, &spotY);
+
+			const auto startX = cropStart(spotX, cropWindowSize, rawImage.cols);
+			const auto startY = cropStart(spotY, cropWindowSize, rawImage.rows);
+
+			CropDataIntoArray(rawImage, startX, startY, cropWindowSize, croppedRAWData.get());
+			CropDataIntoArray(originalBlackImage, startX, startY, cropWindowSize, croppedBlackRAWData.get());
+			CropDataIntoArray(originalWhiteImage, startX, startY, cropWindowSize, croppedWhiteRAWData.get());
+
+			gainMax[i] = FindGainMaxInArrayData(croppedRAWData.get(), croppedWhiteRAWData.get(), cropWindowSize);
+
+			// Gain FWHM compares the signal (dark subtracted, not flat-field corrected) with the white image
+			std::copy_n(croppedRAWData.get(), cropPixels, darkSubtractedRAWData.get());
+			ApplyFFCOnData(darkSubtractedRAWData.get(), croppedBlackRAWData.get(), nullptr, cropWindowSize);
+			gainFWHM[i] = FindGainFWHMInArrayData(darkSubtractedRAWData.get(), croppedWhiteRAWData.get(), cropWindowSize);
+
+			ApplyFFCOnData(croppedRAWData.get(), croppedBlackRAWData.get(), croppedWhiteRAWData.get(), cropWindowSize);
+
+			auto horizontalSumArray = std::make_unique<unsigned int[]>(cropWindowSize);
+			auto verticalSumArray = std::make_unique<unsigned int[]>(cropWindowSize);
+
+			PostprocessingAlgorithms::CalculateSumVertically(croppedRAWData.get(), cropWindowSize, cropWindowSize, horizontalSumArray.get());
+			verticalFWHM[i] = PostprocessingAlgorithms::CalculateVerticalFWHM
+			(
+				croppedRAWData.get(),
+				horizontalSumArray.get(),
+				cropWindowSize,
+				cropWindowSize
+			);
+			verticalFWHM[i] = verticalFWHM[i] == -1.0 ? 0.0 : verticalFWHM[i];
+			verticalFWHM[i] *= inputParameters.pixelSizeUM;
+
+			PostprocessingAlgorithms::CalculateSumHorizontally(croppedRAWData.get(), cropWindowSize, cropWindowSize, verticalSumArray.get());
+			horizontalFWHM[i] = PostprocessingAlgorithms::CalculateHorizontalFWHM
+			(
+				croppedRAWData.get(),
+				verticalSumArray.get(),
+				cropWindowSize,
+				cropWindowSize
+			);
+			horizontalFWHM[i] = horizontalFWHM[i] == -1.0 ? 0.0 : horizontalFWHM[i];
+			horizontalFWHM[i] *= inputParameters.pixelSizeUM;
+
+			if (gainMax[i] > bestGainMax)
+			{
+				bestGainMax = gainMax[i];
+				bestI = i;
+				reportParameters.focus = reportParameters.start + i * reportParameters.step;
+				lineProfileX = std::clamp(spotX - startX, 0, cropWindowSize - 1);
+				lineProfileY = std::clamp(spotY - startY, 0, cropWindowSize - 1);
+				bestHorizontalFWHM = horizontalFWHM[i];
+				bestVerticalFWHM = verticalFWHM[i];
+
+				memcpy(bestCroppedRAWData.get(), croppedRAWData.get(), sizeof(unsigned short) * cropPixels);
+
+				// Horizontal Intensity Profile
+				memcpy(bestHorizontalIntensityProfile.get(), croppedRAWData.get() + cropWindowSize * lineProfileY, sizeof(unsigned short) * cropWindowSize);
+
+				// Vertical Intensity Profile
+				for (auto y{ 0 }; y < cropWindowSize; ++y)
+					bestVerticalIntensityProfile[y] = croppedRAWData[y * cropWindowSize + lineProfileX];
+			}
+
+			// Plain ASCII names: LaTeX only ever sees files it can handle
+			const auto pngPath = tempFolderPath + wxString::Format("focus_%02d.png", i + 1);
+			imageFilePaths.optimalPositionArray.Add(pngPath);
+			plots2D.Add(txtFor(pngPath));
+
+			WriteTempJSONImageDataToTXTFile(croppedRAWData.get(), cropWindowSize, cropWindowSize, "plasma", inputParameters.pixelSizeUM, pngPath);
+		}
+
+		if (!problems.IsEmpty())
+		{
+			ShowReportError
+			(
+				"Some focus images could not be used, so the positions would not match the images:\n\n" + problems +
+				"\nPlease check the selected images and try again."
+			);
+			return;
+		}
+
+		/* ------------------------ Best focus position ---------------------- */
+		if (!step(36, "Preparing the plots of the best focus position...")) return;
+
+		imageFilePaths.best2DImage = tempFolderPath + "best2D.png";
+		WriteTempJSONImageDataToTXTFile(bestCroppedRAWData.get(), cropWindowSize, cropWindowSize, "plasma", inputParameters.pixelSizeUM, imageFilePaths.best2DImage);
+		plots2D.Add(txtFor(imageFilePaths.best2DImage));
+
+		imageFilePaths.best3DImage = tempFolderPath + "best3D.png";
+		WriteTempJSONImageDataToTXTFile(bestCroppedRAWData.get(), cropWindowSize, cropWindowSize, "plasma", inputParameters.pixelSizeUM, imageFilePaths.best3DImage);
+
+		wxArrayString profilePlots{};
+		auto writeProfile = [&](const wxString& pngPath, unsigned short* profile, int centre, const wxString& name, double fwhm)
+			{
+				auto axis = std::make_unique<double[]>(cropWindowSize);
+				for (auto k{ 0 }; k < cropWindowSize; ++k)
+					axis[k] = (k - centre) * (inputParameters.pixelSizeUM / 1000.0);
+
+				const auto title = name + " FWHM = " + CameraPreviewVariables::CreateStringWithPrecision(fwhm, 2) + " [um]";
+				WriteTempJSONLineProfileDataToTXTFile
+				(
+					profile, axis.get(), cropWindowSize,
+					title.ToStdString(), "Distance [mm]", "Intensity [a.u.]", "#ed1c24",
+					pngPath
+				);
+				profilePlots.Add(txtFor(pngPath));
+			};
+
+		imageFilePaths.bestHorizontalProfile = tempFolderPath + "bestHorizontalProfile.png";
+		writeProfile(imageFilePaths.bestHorizontalProfile, bestHorizontalIntensityProfile.get(), lineProfileX, "Horizontal", bestHorizontalFWHM);
+		imageFilePaths.bestVerticalProfile = tempFolderPath + "bestVerticalProfile.png";
+		writeProfile(imageFilePaths.bestVerticalProfile, bestVerticalIntensityProfile.get(), lineProfileY, "Vertical", bestVerticalFWHM);
+
+		// Greyscale close-up of the spot: twice the larger FWHM, kept inside the crop window
+		{
+			imageFilePaths.bestGreyscaleImage = tempFolderPath + "bestGreyscale.png";
+
+			auto greyscaleWidth = static_cast<int>(std::max(bestHorizontalFWHM, bestVerticalFWHM)) * 2;
+			greyscaleWidth = std::clamp(greyscaleWidth, std::min(minimumCropWindowSize * 2, cropWindowSize), cropWindowSize);
+
+			const auto startX = cropStart(lineProfileX, greyscaleWidth, cropWindowSize);
+			const auto startY = cropStart(lineProfileY, greyscaleWidth, cropWindowSize);
+
+			auto greyscaleData = std::make_unique<unsigned short[]>(static_cast<size_t>(greyscaleWidth) * greyscaleWidth);
+			CropDataIntoArray(bestCroppedRAWData.get(), cropWindowSize, startX, startY, greyscaleWidth, greyscaleData.get());
+
+			WriteTempJSONImageDataToTXTFile(greyscaleData.get(), greyscaleWidth, greyscaleWidth, "gist_yarg", inputParameters.pixelSizeUM, imageFilePaths.bestGreyscaleImage);
+			plots2D.Add(txtFor(imageFilePaths.bestGreyscaleImage));
+		}
+
+		// FWHM and gain against the focus position
+		wxArrayString graphPlots{};
+		imageFilePaths.fwhmPath = tempFolderPath + "fwhm_data.png";
+		WriteTempJSONDataToTXTFile
+		(
+			horizontalFWHM.get(), "Horizontal", "b", "Focal length [mm]",
+			verticalFWHM.get(), "Vertical", "g", "FWHM [um]",
+			imagesCount, reportParameters.start, reportParameters.step, bestI,
+			imageFilePaths.fwhmPath
+		);
+		graphPlots.Add(txtFor(imageFilePaths.fwhmPath));
+
+		imageFilePaths.gainPath = tempFolderPath + "gain_data.png";
+		WriteTempJSONDataToTXTFile
+		(
+			gainMax.get(), "Gain MAX", "c", "Focal length [mm]",
+			gainFWHM.get(), "Gain FWHM", "m", "Gain [a.u.]",
+			imagesCount, reportParameters.start, reportParameters.step, bestI,
+			imageFilePaths.gainPath
+		);
+		graphPlots.Add(txtFor(imageFilePaths.gainPath));
+
+		/* -------------------------- Circle series -------------------------- */
+		const auto circlePixels = static_cast<size_t>(cropCircleWindowSize) * cropCircleWindowSize;
+		croppedRAWData = std::make_unique<unsigned short[]>(circlePixels);
+		croppedBlackRAWData = std::make_unique<unsigned short[]>(circlePixels);
+
+		for (int i = 0; i < circleImagesCount; ++i)
+		{
+			const auto& filePath = circleImagesForCalculationPath[i];
+			const auto fileName = wxFileName(filePath).GetFullName();
+
+			if (!step(37 + 13 * i / circleImagesCount, wxString::Format("Analysing circle image %d of %d...\n%s", i + 1, circleImagesCount, fileName)))
+				return;
+
+			cv::Mat rawImage = ReportUtils::ReadImage(filePath, cv::IMREAD_UNCHANGED);
+			if (rawImage.empty())
+			{
+				problems << "- " << fileName << ": could not be read\n";
+				continue;
+			}
+			if (rawImage.size() != circleBlackImage.size() || rawImage.type() != circleBlackImage.type())
+			{
+				problems << "- " << fileName << ": size or bit depth differs from the circle black image\n";
+				continue;
+			}
+
+			int spotX{}, spotY{};
+			FindSpotCenterCoordinates(rawImage, &spotX, &spotY);
+
+			const auto startX = cropStart(spotX, cropCircleWindowSize, rawImage.cols);
+			const auto startY = cropStart(spotY, cropCircleWindowSize, rawImage.rows);
+
+			CropDataIntoArray(rawImage, startX, startY, cropCircleWindowSize, croppedRAWData.get());
+			CropDataIntoArray(circleBlackImage, startX, startY, cropCircleWindowSize, croppedBlackRAWData.get());
+
+			// There is no white image for the circles: subtract the dark image only
+			ApplyFFCOnData(croppedRAWData.get(), croppedBlackRAWData.get(), nullptr, cropCircleWindowSize);
+
+			const auto pngPath = tempFolderPath + wxString::Format("circle_%02d.png", i + 1);
+			imageFilePaths.circleArray.Add(pngPath);
+			plots2D.Add(txtFor(pngPath));
+
+			WriteTempJSONImageDataToTXTFile(croppedRAWData.get(), cropCircleWindowSize, cropCircleWindowSize, "plasma", inputParameters.pixelSizeUM, pngPath);
+		}
+
+		if (!problems.IsEmpty())
+		{
+			ShowReportError("Some circle images could not be used:\n\n" + problems + "\nPlease check the selected images and try again.");
+			return;
+		}
+
+		// The seventh circle is the best focus picture
+		if (imageFilePaths.circleArray.GetCount() > 6)
+			imageFilePaths.circleArray[6] = imageFilePaths.best2DImage;
+
+		/* ------------------------------ Plots ------------------------------ */
+		if (!step(52, wxString::Format("Drawing %zu images (this takes a while)...", plots2D.GetCount()))) return;
+		if (!RunReportPythonScript(reportGeneratorPath, "visualize2DPlot", plots2D)) return;
+
+		if (!step(70, "Drawing the 3D view of the best focus...")) return;
+		wxArrayString plots3D{};
+		plots3D.Add(txtFor(imageFilePaths.best3DImage));
+		if (!RunReportPythonScript(reportGeneratorPath, "plot3DGraph", plots3D)) return;
+
+		if (!step(78, "Drawing the line profiles...")) return;
+		if (!RunReportPythonScript(reportGeneratorPath, "plotLineProfileGraph", profilePlots)) return;
+
+		if (!step(81, "Drawing the FWHM and gain graphs...")) return;
+		if (!RunReportPythonScript(reportGeneratorPath, "plotGraph", graphPlots)) return;
+
+		if (!step(84, "Trimming the pictures...")) return;
+		{
+			wxArrayString allPlots = plots2D;
+			for (const auto& p : plots3D) allPlots.Add(p);
+			for (const auto& p : profilePlots) allPlots.Add(p);
+			for (const auto& p : graphPlots) allPlots.Add(p);
+
+			for (const auto& txt : allPlots)
+			{
+				wxFileName png(txt);
+				png.SetExt("png");
+				if (!png.FileExists())
+				{
+					ShowReportError("A plot was not created:\n" + png.GetFullPath());
+					return;
+				}
+				RemoveBackgroundFromTheImage(png.GetFullPath());
+			}
+		}
+
+		// Positions relative to the best focus, shown under the focus images
+		reportParameters.optimalPositionsArray = std::make_unique<double[]>(imagesCount);
+		for (int i = 0; i < imagesCount; ++i)
+		{
+			reportParameters.optimalPositionsArray[i] = (i - bestI) * reportParameters.step;
+			if (i == bestI)
+				reportParameters.optimalPositionsArray[i] = reportParameters.focus;
+		}
+
+		/* ------------------------------- PDF ------------------------------- */
+		if (!step(87, "Building the PDF with LaTeX...")) return;
+
+		workingFolder.keep = true; // from here on, keep the LaTeX log if something fails
+		const auto reportFilePath = GeneratePDFReportUsingLatex
+		(
+			reportGeneratorPath,
+			tempFolderPath,
+			outDirWithFileName,
+			imageFilePaths,
+			reportParameters,
+			timestamp
+		);
+
+		if (reportFilePath.IsEmpty()) return;
+
+		// Keep the pictures and the .tex file; remove the intermediate files
+		{
+			wxArrayString extensionsToRemove{};
+			extensionsToRemove.Add("txt");
+			extensionsToRemove.Add("aux");
+			extensionsToRemove.Add("log");
+			extensionsToRemove.Add("out");
+			RemoveAllUnnecessaryFilesFromFolder(tempFolderPath, extensionsToRemove);
+		}
+
+		if (!uploadReportFolder.IsEmpty())
+		{
+			step(97, "Copying the report to the upload folder...");
+			wxString targetFolder{};
+			if (EnsureFolderHierarchy(uploadReportFolder, targetFolder))
+				UploadReportToDestinationFolder(reportFilePath, targetFolder);
+		}
+
+		progress.Update(100, "Done.");
+
+		wxLaunchDefaultApplication(reportFilePath);
+		wxExecute("explorer /select,\"" + reportFilePath + "\"", wxEXEC_ASYNC);
 	}
-
-	if (reportFilePath.IsEmpty()) return;
-
-	if (!uploadReportFolder.IsEmpty())
+	catch (const std::exception& e)
 	{
-		wxString targetFolder{};
-		if (EnsureFolderHierarchy(uploadReportFolder, targetFolder))
-			UploadReportToDestinationFolder(reportFilePath, targetFolder);
-	}
-
-	// Open Win Explorer
-	{
-		wxFileName file(reportFilePath);
-		wxString command = "explorer \"" + file.GetPath() + "\"";
-		wxExecute(command, wxEXEC_ASYNC);
+		ShowReportError("The report could not be generated because of an unexpected error.", wxString::FromUTF8(e.what()));
 	}
 }
 
-auto cMain::IsPythonInstalledOnTheCurrentMachine() -> bool
+auto cMain::ShowReportError(const wxString& message, const wxString& details) -> void
 {
-	constexpr auto raise_exception_msg = [](wxString pythonVersion) 
+	wxRichMessageDialog dialog(this, message, "Generate Report", wxOK | wxICON_ERROR);
+	if (!details.IsEmpty())
+		dialog.ShowDetailedText(details);
+	dialog.ShowModal();
+}
+
+auto cMain::GetReportPythonPath(const wxString& reportGeneratorPath) const -> wxString
+{
+	return wxFileName(reportGeneratorPath, wxEmptyString).GetPathWithSep() + ".venv\\Scripts\\python.exe";
+}
+
+auto cMain::EnsureReportPythonEnvironment(const wxString& reportGeneratorPath, wxProgressDialog& progress) -> bool
+{
+	using ReportUtils::Quote;
+	using ReportUtils::Run;
+
+	constexpr int minimumMinorVersion = 12;
+
+	const auto venvPath = wxFileName(reportGeneratorPath, wxEmptyString).GetPathWithSep() + ".venv";
+	const auto python = GetReportPythonPath(reportGeneratorPath);
+	const auto requirements = wxFileName(reportGeneratorPath, "requirements.txt").GetFullPath();
+	const auto checkCommand = Quote(python) + " -c \"import numpy, matplotlib\"";
+
+	if (wxFileExists(python) && Run(checkCommand, reportGeneratorPath).Succeeded())
+		return true;
+
+	// First run (or a broken installation): create the environment and install the packages
+	if (!wxFileExists(python))
 	{
-		wxString title = "Python installation was not found";
-		wxMessageBox(
-			wxT
-			(
-				"Python installation was not found. At least Python " + pythonVersion + " has to be installed for the correct working of the application!"
-				"\nPlease, install Python of version " + pythonVersion + " and try again."
-			),
-			title,
-			wxICON_ERROR);
-	};
+		if (!progress.Pulse("Looking for Python...")) return false;
 
-	auto pythonMinorVer = 12;
-	wxArrayString output, errors;
-	long exitCode = wxExecute("py --list", output, errors, wxEXEC_SYNC);
-
-	std::vector<wxString> versions;
-	std::regex versionPattern(R"(-V:3\.(\d+))");  // Extracts only the minor version (e.g., "12")
-	std::smatch match;
-
-	if (exitCode == 0) 
-	{
-		for (const auto& line : output) 
+		wxString basePython{}, foundVersion{};
+		for (const wxString candidate : { wxString("py -3"), wxString("python") })
 		{
-			std::string lineStr = line.ToStdString();
-			if (std::regex_search(lineStr, match, versionPattern)) 
+			const auto result = Run(candidate + " -c \"import sys; print('%d.%d' % sys.version_info[:2])\"");
+			if (!result.Succeeded() || result.output.IsEmpty()) continue;
+
+			const auto version = result.output.Last().Strip(wxString::both);
+			long major{}, minor{};
+			if (!version.BeforeFirst('.').ToLong(&major) || !version.AfterFirst('.').ToLong(&minor)) continue;
+
+			if (major == 3 && minor >= minimumMinorVersion)
 			{
-				wxString version = wxString(match[1]);  // Extract version number (e.g., "3.12")
-				versions.push_back(version);
+				basePython = candidate;
+				break;
 			}
+			if (foundVersion.IsEmpty()) foundVersion = version;
 		}
-	}
 
-	// Sort and return the highest version
-	if (!versions.empty()) 
-	{
-		std::sort(versions.begin(), versions.end(), std::greater<>());
-		long verInt = 1;
-		versions.front().ToLong(&verInt);  // Latest version
-		if (verInt < pythonMinorVer)
+		if (basePython.IsEmpty())
 		{
-			raise_exception_msg("3." + wxString::Format(wxT("%i"), pythonMinorVer));
+			ShowReportError
+			(
+				wxString::Format
+				(
+					"The report needs Python 3.%d or newer%s.\n\n"
+					"Please install it from https://www.python.org (keep the \"py launcher\" option), then try again.",
+					minimumMinorVersion,
+					foundVersion.IsEmpty() ? wxString(", but no Python was found") : ", but only Python " + foundVersion + " was found"
+				)
+			);
 			return false;
 		}
-		return true;
-	}
-	raise_exception_msg("3." + wxString::Format(wxT("%i"), pythonMinorVer));
-	return false;
-}
 
-auto cMain::IsVirtualEnvironmentAlreadyCreated(wxString pathToVenv) -> bool
-{
-	auto activateFile = pathToVenv + "\\Scripts\\activate";
-	if (wxFileExists(activateFile)) 
-	{
-		//wxPuts("File exists!");
-		return true;
+		if (!progress.Pulse("Creating the Python environment for the report (first time only)...")) return false;
+		const auto result = Run(basePython + " -m venv " + Quote(venvPath), reportGeneratorPath);
+		if (!result.Succeeded() || !wxFileExists(python))
+		{
+			ShowReportError("The Python environment could not be created in:\n" + venvPath, result.Tail());
+			return false;
+		}
 	}
 
-	return false;
-}
-
-auto cMain::CreateVirtualEnvironment(wxString pathToVenv, wxString pathToRequirements) -> bool
-{
-	std::string command = "cmd /c \"py.exe -m venv \"" + pathToVenv.ToStdString() + " && ";
-	command += "src\\ReportGenerator\\.venv\\Scripts\\activate && ";
-	command += "pip install -r " + pathToRequirements + " && ";
-	command += "deactivate\"";
-
-	// Execute the Python script
-	int result{};
-
-	result = std::system(command.c_str());
-	if (result != 0)
+	if (!progress.Pulse("Installing numpy and matplotlib (first time only, needs an internet connection)...")) return false;
+	const auto install = Run
+	(
+		Quote(python) + " -m pip install --disable-pip-version-check -r " + Quote(requirements),
+		reportGeneratorPath
+	);
+	if (!install.Succeeded())
 	{
-		RaisePythonExceptionMSG(command, result);
+		ShowReportError
+		(
+			"The Python packages for the report could not be installed.\n"
+			"Please check the internet connection and try again.",
+			install.Tail(25)
+		);
 		return false;
 	}
 
+	const auto check = Run(checkCommand, reportGeneratorPath);
+	if (!check.Succeeded())
+	{
+		ShowReportError("The Python packages were installed, but they cannot be loaded.", check.Tail());
+		return false;
+	}
 	return true;
+}
+
+auto cMain::RunReportPythonScript(const wxString& reportGeneratorPath, const wxString& scriptName, const wxArrayString& dataFiles) -> bool
+{
+	using ReportUtils::Quote;
+
+	const auto python = GetReportPythonPath(reportGeneratorPath);
+	const auto script = wxFileName(reportGeneratorPath, scriptName + ".py").GetFullPath();
+	// Stay well below the 32767 character limit of a Windows command line
+	constexpr size_t maxCommandLength = 8000;
+
+	size_t next{};
+	while (next < dataFiles.GetCount())
+	{
+		wxString command = Quote(python) + " -X utf8 " + Quote(script);
+		size_t added{};
+		while (next < dataFiles.GetCount() && (added == 0 || command.length() + dataFiles[next].length() + 3 < maxCommandLength))
+		{
+			command << " " << Quote(dataFiles[next]);
+			++next;
+			++added;
+		}
+
+		const auto result = ReportUtils::Run(command, reportGeneratorPath);
+		if (!result.Succeeded())
+		{
+			ShowReportError
+			(
+				wxString::Format("Drawing the plots failed (%s.py, exit code %ld).", scriptName, result.exitCode),
+				result.Tail(25)
+			);
+			return false;
+		}
+	}
+	return true;
+}
+
+auto cMain::IsLatexAvailable() -> bool
+{
+	return ReportUtils::Run("pdflatex --version").Succeeded();
+}
+
+auto cMain::ExecuteLatex(const wxString& latexFilePath) -> bool
+{
+	const wxFileName file(latexFilePath);
+	wxFileName pdf(file), log(file);
+	pdf.SetExt("pdf");
+	log.SetExt("log");
+
+	// nonstopmode: never wait for keyboard input on an error (it would hang invisibly)
+	const auto result = ReportUtils::Run
+	(
+		"pdflatex -interaction=nonstopmode -halt-on-error -file-line-error " + ReportUtils::Quote(file.GetFullName()),
+		file.GetPath()
+	);
+
+	if (result.Succeeded() && pdf.FileExists())
+		return true;
+
+	auto details = ReportUtils::LatexErrorFromLog(log.GetFullPath());
+	if (details.IsEmpty()) details = result.Tail();
+
+	ShowReportError
+	(
+		wxString::Format("LaTeX could not build the PDF (exit code %ld).\n\nThe full log is in:\n", result.exitCode) + log.GetFullPath(),
+		details
+	);
+	return false;
 }
 
 auto cMain::EnableControlsAfterCapturing() -> void

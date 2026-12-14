@@ -22,6 +22,7 @@
 #include "wx/timer.h"
 #include "wx/aboutdlg.h"
 #include "wx/file.h"
+#include "wx/richmsgdlg.h"
 
 #include <string>
 #include <memory>
@@ -1532,9 +1533,14 @@ private:
 
 	/* Generate Report */
 	auto OnGenerateReportBtn(wxCommandEvent& evt) -> void;
-	auto IsPythonInstalledOnTheCurrentMachine() -> bool;
-	auto IsVirtualEnvironmentAlreadyCreated(wxString pathToVenv) -> bool;
-	auto CreateVirtualEnvironment(wxString pathToVenv, wxString pathToRequirements) -> bool;
+	auto ShowReportError(const wxString& message, const wxString& details = wxEmptyString) -> void;
+	auto GetReportPythonPath(const wxString& reportGeneratorPath) const -> wxString;
+	// Creates the Python environment and installs the packages the first time
+	auto EnsureReportPythonEnvironment(const wxString& reportGeneratorPath, wxProgressDialog& progress) -> bool;
+	// Runs one of the plot scripts for all the given parameter files
+	auto RunReportPythonScript(const wxString& reportGeneratorPath, const wxString& scriptName, const wxArrayString& dataFiles) -> bool;
+	auto IsLatexAvailable() -> bool;
+	auto ExecuteLatex(const wxString& latexFilePath) -> bool;
 
 	/* Start Capturing */
 	void OnStartStopCapturingTglButton(wxCommandEvent& evt);
@@ -1613,16 +1619,14 @@ private:
 		const int imgWidth
 	) -> void;
 
-	auto WriteJSONDataToFile(const std::string& filePath, const std::string& data) -> void
+	auto WriteJSONDataToFile(const wxString& filePath, const std::string& data) -> void
 	{
-		std::ofstream outFile(filePath);
-		if (!outFile) 
+		// wxFile takes a wide path, so folders with accented letters work
+		wxFile outFile{};
+		if (!outFile.Create(filePath, true) || !outFile.Write(data.data(), data.size()))
 		{
-			throw std::runtime_error("Failed to create temporary file for data.");
+			throw std::runtime_error("Failed to write the temporary data file: " + std::string(filePath.utf8_string()));
 		}
-
-		outFile << data;
-		outFile.close();
 	}
 
 	auto WriteTempJSONImageDataToTXTFile
@@ -1654,7 +1658,7 @@ private:
 		// Change the file extension
 		fileName.SetExt("txt");
 
-		WriteJSONDataToFile(fileName.GetFullPath().ToStdString(), jsonString);
+		WriteJSONDataToFile(fileName.GetFullPath(), jsonString);
 	};
 
 	auto WriteTempJSONDataToTXTFile
@@ -1703,7 +1707,7 @@ private:
 		// Change the file extension
 		fileName.SetExt("txt");
 
-		WriteJSONDataToFile(fileName.GetFullPath().ToStdString(), jsonString);
+		WriteJSONDataToFile(fileName.GetFullPath(), jsonString);
 	};
 
 	auto WriteTempJSONLineProfileDataToTXTFile
@@ -1739,159 +1743,8 @@ private:
 		// Change the file extension
 		fileName.SetExt("txt");
 
-		WriteJSONDataToFile(fileName.GetFullPath().ToStdString(), jsonString);
+		WriteJSONDataToFile(fileName.GetFullPath(), jsonString);
 	};
-
-	auto RaisePythonExceptionMSG(const std::string& command, int code) -> void
-	{
-		wxString title = "Python execution error";
-		wxMessageBox(
-			wxT
-			(
-				"Failed to run Python script.\n" 
-				+ wxString(command)
-				+ "\nError code: " + wxString::Format(wxT("%i"), code)
-			),
-			title,
-			wxICON_ERROR);
-	};
-
-	std::string EscapeSpecialChars(const std::string& str) 
-	{
-		std::unordered_map<char, std::string> replacements = 
-		{
-			{'&', "^&"},
-			{'%', "^%"},
-			{'(', "^("},
-			{')', "^)"}
-		};
-
-		std::string result;
-		for (char ch : str) 
-		{
-			if (replacements.find(ch) != replacements.end()) 
-			{
-				result += replacements[ch];  // Replace special character
-			}
-			else 
-			{
-				result += ch;  // Keep normal character
-			}
-		}
-		return result;
-	};
-
-	wxString CheckForDisallowedCharacters(const wxString& dirPath)
-	{
-		// Convert wxString to std::string for easier manipulation
-		std::string path = dirPath.ToStdString();
-
-		const std::vector<char> disallowedChars = { ' ', '&', '#', '%', '$', '^', '(', ')', '@', '!', '+', '=', ';', '<', '>', '?', '[', ']', '{', '}', '`' };
-
-		wxString retChars{};
-		// Loop through the list of disallowed characters
-		for (char ch : disallowedChars)
-		{
-			if (path.find(ch) != std::string::npos)
-				retChars += wxString(ch) + " ";
-		}
-
-		// If no disallowed characters are found
-		return retChars;
-	}
-
-	auto Invoke2DPlotsCreation( wxArrayString filePaths) -> bool
-	{
-		std::string command = "cmd /c"; 
-
-		command += " \"src\\ReportGenerator\\.venv\\Scripts\\activate && ";
-
-		for (const auto& filePath : filePaths)
-		{
-			wxFileName fileName(filePath);
-			fileName.SetExt("txt");
-			//std::string fileNameString = "R(" + fileName.GetFullPath().ToStdString() + ")";
-			command += "py.exe -X utf8 src\\ReportGenerator\\visualize2DPlot.py \"" 
-				//+ EscapeSpecialChars(fileName.GetFullPath().ToStdString()) 
-				+ fileName.GetFullPath().ToStdString()
-				+ "\" && ";
-		}
-		command += "deactivate";
-
-#ifdef _DEBUG
-		//command += " && pause";
-#endif // _DEBUG
-
-		command += "\"";
-
-		// Execute the Python script
-		int result{};
-
-		result = std::system(command.c_str());
-		if (result != 0)
-		{
-			RaisePythonExceptionMSG(command, result);
-			return false;
-		}
-
-		return true;
-	}
-
-	auto InvokePlotGraphCreation(wxString pythonFileName, wxString filePath) -> bool
-	{
-		std::string command = "cmd /c \"src\\ReportGenerator\\.venv\\Scripts\\activate && ";
-
-		//command += "py.exe src\\ReportGenerator\\plotGraph.py \"" + filePath.ToStdString() + "\" && ";
-		command += "py.exe src\\ReportGenerator\\" + pythonFileName + ".py \"" + filePath.ToStdString() + "\" && ";
-		command += "deactivate\"";
-
-		// Execute the Python script
-		int result{};
-
-		result = std::system(command.c_str());
-		if (result != 0)
-		{
-			RaisePythonExceptionMSG(command, result);
-			return false;
-		}
-
-		return true;
-	}
-
-	auto ExecuteLatex(wxString latexFilePath) -> bool
-	{
-		constexpr auto raise_exception_msg = [](int code) 
-		{
-			wxString title = "CMD execution error";
-			wxMessageBox(
-				wxT
-				(
-					"Failed to run CMD script. Error code: " + wxString::Format(wxT("%i"), code)
-				),
-				title,
-				wxICON_ERROR);
-		};
-
-
-		wxFileName file(latexFilePath);
-		std::string command = "cmd /c \"cd \"" + file.GetPath().ToStdString() + "\" && pdflatex \"";
-
-		command += file.GetFullName();
-		command += "\"\"";
-
-		// Execute the CMD script
-		int result{};
-
-		result = std::system(command.c_str());
-		if (result != 0)
-		{
-			raise_exception_msg(result);
-			return false;
-		}
-
-		return true;
-	}
-
 
 	auto FindGainMaxInArrayData
 	(
@@ -1900,11 +1753,13 @@ private:
 		const int imgWidth
 	) -> double
 	{
-		auto maxInRawData = *std::max_element(inRawData, inRawData + imgWidth * imgWidth);
-		auto sum = std::accumulate(inWhiteData, inWhiteData + imgWidth * imgWidth, 0);
-		auto mean = (double)sum / imgWidth / imgWidth;
+		const auto dataSize = static_cast<size_t>(imgWidth) * imgWidth;
+		const auto maxInRawData = *std::max_element(inRawData, inRawData + dataSize);
+		// 64-bit sum: a large crop of a bright flat overflows an int
+		const auto sum = std::accumulate(inWhiteData, inWhiteData + dataSize, 0ULL);
+		const auto mean = static_cast<double>(sum) / static_cast<double>(dataSize);
 
-		return maxInRawData / mean;
+		return mean > 0.0 ? maxInRawData / mean : 0.0;
 	};
 
 	auto FindGainFWHMInArrayData
@@ -1930,7 +1785,7 @@ private:
 			}
 		}
 
-		return (double)sumRAW / sumWhite;
+		return sumWhite > 0 ? static_cast<double>(sumRAW) / static_cast<double>(sumWhite) : 0.0;
 	};
 
 	auto RemoveBackgroundFromTheImage(wxString imagePath) -> void;
@@ -1946,84 +1801,6 @@ private:
 		const GenerateReportVariables::ReportParameters& reportParameters,
 		const wxString timeStamp
 	) -> wxString;
-
-	void ReplacePlaceholderInTexFile
-	(
-		const wxString& texFilePath, 
-		const wxString& placeholder, 
-		const wxString& imagePath
-	) 
-	{
-		wxTextFile file(texFilePath);
-
-		if (!file.Open()) 
-		{
-			wxLogError("Failed to open the TEX file: %s", texFilePath);
-			return;
-		}
-
-		// Store modified content
-		wxArrayString lines;
-		for (size_t i = 0; i < file.GetLineCount(); ++i) 
-		{
-			wxString line = file.GetLine(i);
-			line.Replace(placeholder, imagePath);
-			lines.Add(line);
-		}
-
-		// Rewrite the file
-		file.Clear();  // Clears the file contents
-		for (const auto& line : lines) {
-			file.AddLine(line);
-		}
-		file.Write();
-		file.Close();
-	}
-
-	void RemoveSectionFromFile
-	(
-		const wxString& filePath, 
-		const wxString& startMarker, 
-		const wxString& endMarker
-	) 
-	{
-		wxTextFile file(filePath);
-
-		if (!file.Open()) 
-		{
-			wxLogError("Failed to open file: %s", filePath);
-			return;
-		}
-
-		bool insideSection = false;
-
-		for (size_t i = 0; i < file.GetLineCount(); /* no increment here */) 
-		{
-			wxString line = file.GetLine(i);
-
-			if (line.Contains(startMarker)) 
-			{
-				insideSection = true;
-			}
-
-			if (insideSection) 
-			{
-				file.RemoveLine(i);  // Remove the current line
-			}
-			else 
-			{
-				i++;  // Only increment if we don't remove a line
-			}
-
-			if (line.Contains(endMarker)) 
-			{
-				insideSection = false;
-			}
-		}
-
-		file.Write();
-		file.Close();
-	}
 
 	wxString ConvertToForwardSlashes(const wxString & path) 
 	{
@@ -2045,21 +1822,6 @@ private:
 		}
 
 		return wxString(str);
-	}
-
-	bool CheckLatexPresence() 
-	{
-		wxString latexCommand = "xelatex --version"; // You can also use "pdflatex --version"
-
-		// Execute the command silently and capture the return code
-		int exitCode = wxExecute(latexCommand, wxEXEC_NODISABLE | wxEXEC_SYNC);
-
-		if (exitCode != 0) 
-		{
-			wxLogError("LaTeX is not installed on this system. Please install a LaTeX distribution (such as TeX Live or MiKTeX) and ensure it's added to the system PATH.");
-			return false;
-		}
-		return true;
 	}
 
 	auto RemoveAllUnnecessaryFilesFromFolder(const wxString& folder, wxArrayString removeExtensions) -> void;
@@ -2096,49 +1858,6 @@ private:
 		return latex;
 	}
 
-
-	void InsertLatexAtMarker
-	(
-		const wxString& filePath, 
-		const wxString& marker, 
-		const wxArrayString& generatedBlocks
-	) 
-	{
-		wxTextFile file(filePath);
-
-		if (!file.Open()) 
-		{
-			wxLogError("Failed to open LaTeX file: %s", filePath);
-			return;
-		}
-
-		bool markerFound = false;
-
-		for (size_t i = 0; i < file.GetLineCount(); ++i) 
-		{
-			if (file[i].Contains(marker)) 
-			{
-				markerFound = true;
-
-				// Insert generated LaTeX blocks after the marker
-				for (auto k{0}; k < generatedBlocks.GetCount(); ++k)
-					file.InsertLine(generatedBlocks[generatedBlocks.GetCount() - k - 1], i + 1);
-				break;
-			}
-		}
-
-		if (!markerFound) 
-		{
-			wxLogError("Marker not found: %s", marker);
-		}
-		else 
-		{
-			file.Write();
-			//wxLogMessage("Successfully inserted LaTeX blocks into: %s", filePath);
-		}
-
-		file.Close();
-	}
 
 	bool EnsureFolderHierarchy(const wxString& basePath, wxString& targetFolder) 
 	{

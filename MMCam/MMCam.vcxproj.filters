@@ -60,6 +60,9 @@
     <ClInclude Include="resource1.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ReportGeneratorUtils.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="cGenerateReportDialog.h">
       <Filter>Header Files</Filter>
     </ClInclude>

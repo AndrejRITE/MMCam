@@ -12,6 +12,7 @@
 #include "wx/tglbtn.h"
 #include "wx/bmpbuttn.h"
 #include "MaterialDesign/wxMaterialDesignArtProvider.hpp"
+#include "ReportGeneratorUtils.h"
 
 #include <opencv2/opencv.hpp>
 #include <opencv2/core.hpp>
@@ -81,7 +82,7 @@ namespace GenerateReportVariables {
         wxString serialNumber{}, opticsProductNumber{}, opticsType{}, author{}, customer{}, reportName{};
         double start{}, step{}, focus{};
         std::unique_ptr<double[]> optimalPositionsArray{};
-        int focusExposure, circleExposure{};
+        int focusExposure{}, circleExposure{};
         wxArrayString xRayImagesCaption{};
     };
 }
@@ -213,21 +214,37 @@ private:
 
     auto OpenXRayImage(std::size_t imageIndex_) -> void;
 
-    auto CheckIfImageIsCorrect
+    // Shared by the three dark/flat image buttons: pick one 16-bit TIFF, or clear it.
+    auto PickReferenceImage
     (
-        const std::string filePath, 
-        const unsigned long long expectedSize,
-        const int imageWidth,
-        const int imageHeight
-    ) -> bool;
+        wxTextCtrl* pathCtrl,
+        wxBitmapButton* button,
+        bool& isSet,
+        wxString& storedPath,
+        const wxString& placeholder,
+        const wxString& dialogTitle,
+        const wxString& debugPath
+    ) -> void;
 
-    auto LoadData
+    // Shared by the two measurement image buttons: pick the whole series, or clear it.
+    auto PickMeasurementImages
     (
-        const std::string filePath, 
-        unsigned short* const pData, 
-        const int imageWidth, 
-        const int imageHeight
-    ) -> bool;
+        wxTextCtrl* pathsCtrl,
+        wxBitmapButton* button,
+        bool& isSet,
+        wxArrayString& storedPaths,
+        const wxString& placeholder,
+        const wxString& dialogTitle,
+        const wxArrayString& debugPaths
+    ) -> void;
+
+    // Size of the images already selected, or 0 when none is selected.
+    auto GetExpectedImageSize() const -> wxSize;
+    auto UpdateImageSizeFields() -> void;
+    auto UpdatePositionsSummary() -> void;
+
+    auto LoadRememberedValues() -> void;
+    auto SaveRememberedValues() const -> void;
 
     auto OnExitButtonClicked(wxCommandEvent& evt) -> void;
 
@@ -259,12 +276,18 @@ private:
         }
     }
 
+public:
+    // One image per focus position (and per circle position): the report template has 13 slots.
+    static constexpr int MeasurementImagesCount = 13;
+
 protected:
 	wxString m_ReportGeneratorPath = wxGetCwd() + "\\src\\ReportGenerator\\"; // Gets current working directory
     // First Tab
     std::unique_ptr<wxTextCtrl> m_OpticsSerialNumberTxtCtrl{}, m_OpticsProductNumberTxtCtrl{}, m_OpticsTypeTxtCtrl{}, m_AuthorTxtCtrl{}, m_CustomerTxtCtrl{}, m_ReportNameTxtCtrl{};
     std::unique_ptr<wxTextCtrl> m_StartPositionTxtCtrl{}, m_StepTxtCtrl{}, m_FocusExposureTxtCtrl{}, m_CircleExposureTxtCtrl{};
     std::unique_ptr<wxChoice> m_OpticsSchemeChoice{};
+    wxStaticText* m_PositionsSummaryText{};
+    wxString m_LastDirectory{};
 
     // Second Tab
     std::unique_ptr<wxChoice> m_ImgDataTypeChoice{};

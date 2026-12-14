@@ -173,6 +173,7 @@
     <ClInclude Include="cCameraTelemetryPanel.h" />
     <ClInclude Include="cCamPreview.h" />
     <ClInclude Include="cGenerateReportDialog.h" />
+    <ClInclude Include="ReportGeneratorUtils.h" />
     <ClInclude Include="cHistogramPanel.h" />
     <ClInclude Include="cMain.h" />
     <ClInclude Include="cPreviewTools.h" />

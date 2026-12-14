@@ -1,43 +1,23 @@
+"""Line profile through the spot centre. Arguments: one or more JSON parameter files."""
+
+import sys
+
 import numpy as np
 import matplotlib.pyplot as plt
-from mpl_toolkits.mplot3d import Axes3D
-import os
+
+from report_common import run
 
 
-def visualize(lineProfileData, horizontalAxisData, title, xLabel, yLabel, lineColour, filePath):
-    lpData = np.array(lineProfileData, dtype=np.uint16)
-    horData = np.array(horizontalAxisData, dtype=np.double)
+def draw(params):
+    profile = np.array(params["lineProfileData"], dtype=np.double)
+    axis = np.array(params["horizontalAxisData"], dtype=np.double)
 
-    plt.plot(horData, lpData, color=lineColour)
-
-    plt.title(title)
-    plt.xlabel(xLabel, fontsize=12)
-    plt.ylabel(yLabel, fontsize=12)
-
-    plt.savefig(filePath, dpi=300)
-
-    filename_with_ext = os.path.basename(filePath)  # example.txt
-    print(f'{filename_with_ext} Created Successfully')
-    # plt.show()
+    plt.figure()
+    plt.plot(axis, profile, color=params["lineColour"])
+    plt.title(params["title"])
+    plt.xlabel(params["xLabel"], fontsize=12)
+    plt.ylabel(params["yLabel"], fontsize=12)
 
 
 if __name__ == "__main__":
-    import sys
-    import json
-
-    # Read arguments passed from C++
-    data_file = sys.argv[1]  # First argument is file path
-    with open(data_file, 'r') as file:
-        params = json.load(file)
-
-    lineProfileData = params["lineProfileData"]
-    horizontalAxisData = params["horizontalAxisData"]
-    dataWidth = params["width"]
-    title = params["title"]
-    xLabel = params["xLabel"]
-    yLabel = params["yLabel"]
-    lineColour = params["lineColour"]
-    filePath = params["filePath"]
-
-    visualize(lineProfileData=lineProfileData, horizontalAxisData=horizontalAxisData,
-              title=title, xLabel=xLabel, yLabel=yLabel, lineColour=lineColour, filePath=filePath)
+    sys.exit(run(draw))

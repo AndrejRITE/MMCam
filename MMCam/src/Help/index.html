@@ -591,11 +591,20 @@
   <h2 id="rep-inputs">Inputs</h2>
   <table class="wrap">
     <tr><th>Tab</th><th>Contents</th></tr>
-    <tr><td>Report Variables</td><td>Report name, optics scheme, author, customer, serial and product numbers, optics type, start position and step of the scan, focus and circle exposures.</td></tr>
-    <tr><td>Flat Field Correction</td><td>Original black, original white and circle black images (TIFF).</td></tr>
-    <tr><td>Input Images</td><td>Exactly 13 focus images and 13 circle images (TIFF); up to 5 optional X-ray test images (PNG) with captions.</td></tr>
+    <tr><td>Report Details</td><td>Report name, optics scheme, author, customer, serial and product numbers, optics type, start position and step of the scan, focus and circle exposures. The line under the fields shows the scanned range.</td></tr>
+    <tr><td>Reference Images</td><td>Original black, original white and circle black images (16-bit TIFF, all the same size).</td></tr>
+    <tr><td>Measurement Images</td><td>Exactly 13 focus images and 13 circle images (16-bit TIFF); up to 5 optional X-ray test images (PNG or JPEG) with captions.</td></tr>
   </table>
-  <p>After <span class="ui">OK</span> choose where to save the PDF. A <code>ReportGeneration_…</code> folder next to it receives the plots and the LaTeX source; Explorer opens the folder when finished.</p>
+  <p>Select each series in one go (click the first file, then <kbd>Shift</kbd>+click the last). The images are sorted by file name, and that order must match the positions: image <em>n</em> is at start + (<em>n</em> &minus; 1) &times; step. Hover the list to see the order. Each image is checked when it is selected, so a wrong size or bit depth is reported at once. Click a green button again to clear its selection.</p>
+  <p>The dialog remembers the text fields, the optics scheme, the X-ray captions and the last folder in <code>GenerateReport.ini</code>.</p>
+  <p>After <span class="ui">Generate…</span> choose where to save the PDF. A progress window shows each step and can be cancelled. The first report also sets up Python, which needs an internet connection and takes a few minutes. When the PDF is ready it opens, and Explorer shows it. A <code>ReportGeneration_…</code> folder next to it keeps the plots and the LaTeX source.</p>
+  <h2 id="rep-trouble">When something fails</h2>
+  <ul>
+    <li>Every error names the step that failed; <span class="ui">See details</span> shows the messages of Python or LaTeX.</li>
+    <li>If LaTeX fails, the <code>ReportGeneration_…</code> folder keeps the <code>.tex</code> file and its <code>.log</code>.</li>
+    <li>A PDF that is open in a viewer cannot be replaced: close it or choose another name.</li>
+    <li>Names, captions and paths may contain any characters, including accented letters, <code>&amp;</code>, <code>%</code> and <code>#</code>.</li>
+  </ul>
 </section>
 
 <!-- =================================================================== REFERENCE -->
