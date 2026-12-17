@@ -1278,6 +1278,8 @@ private:
 	auto OnAnnulusListLeftDown(wxMouseEvent& evt) -> void;
 
 	auto UpdateAnnulusTextCtrls(const long& index, const CameraPreviewVariables::Annulus& annulus) -> void;
+	/// Keeps the Annulus tab in step with changes made on the preview (mouse, new frames)
+	auto OnAnnulusChangedOnPreview(const CameraPreviewVariables::Annulus& annulus, bool onlySumChanged) -> void;
 	auto ExtractAnnulusFromTextCtrls() const -> CameraPreviewVariables::Annulus;
 
 	void UnCheckAllTools();

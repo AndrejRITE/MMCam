@@ -277,6 +277,15 @@ auto cCamPreview::SetCameraCapturedImage
 
 	CalculateImageStatistics();
 
+	// Keep the annulus sums in step with the new frame
+	for (auto& annulus : m_AnnulusVec)
+	{
+		annulus.m_Center.x = std::clamp(annulus.m_Center.x, 0, m_ImageSize.GetWidth() - 1);
+		annulus.m_Center.y = std::clamp(annulus.m_Center.y, 0, m_ImageSize.GetHeight() - 1);
+		CalculateSumInsideAnnulus(annulus);
+		if (m_OnAnnulusChanged) m_OnAnnulusChanged(annulus, true);
+	}
+
 	UpdateColourLut(minValue, maxValue);
 
 	UpdateImageParameters(oldImageSize);
@@ -543,6 +552,18 @@ void cCamPreview::OnMouseMoved(wxMouseEvent& evt)
 
 	ChangeCursorInDependenceOfCurrentParameters();
 
+	m_LastMouseCanvasPos = evt.GetPosition();
+
+	if (m_AnnulusDrag.Any())
+	{
+		if (evt.LeftIsDown())
+			DragAnnulusTo(evt.GetPosition());
+		else
+			EndAnnulusDrag();
+		SetCursor(AnnulusCursor(m_AnnulusDrag.Any() ? m_AnnulusDrag : m_AnnulusHover, evt.GetPosition()));
+		return;
+	}
+
 	if (m_MeshCentreDrag)
 	{
 		if (evt.LeftIsDown())
@@ -578,7 +599,18 @@ void cCamPreview::OnMouseMoved(wxMouseEvent& evt)
 		if (meshHit)
 		{
 			SetCrossHairHover({});
+			SetAnnulusHover({});
 			SetCursor(wxCURSOR_SIZING);
+			return;
+		}
+
+		const auto annulusHit = MinimapHitTest(evt.GetPosition()) ? AnnulusHit{} : HitTestAnnulus(evt.GetPosition());
+		SetAnnulusHover(annulusHit);
+		if (annulusHit.Any())
+		{
+			SetCrossHairHover({});
+			SetCursor(AnnulusCursor(annulusHit, evt.GetPosition()));
+			Refresh(false); // the value badge follows the mouse
 			return;
 		}
 
@@ -620,12 +652,13 @@ auto cCamPreview::OnEnterPanel(wxMouseEvent& evt) -> void
 auto cCamPreview::OnLeavePanel(wxMouseEvent& evt) -> void
 {
 	// A line or marker being dragged keeps the mouse captured, so it may leave the panel
-	if (m_CrossHairDrag.Any() || m_MeshCentreDrag) return;
+	if (m_CrossHairDrag.Any() || m_MeshCentreDrag || m_AnnulusDrag.Any()) return;
 	if (m_MeshCentreHover)
 	{
 		m_MeshCentreHover.reset();
 		Refresh(false);
 	}
+	SetAnnulusHover({});
 
 	m_CTRLPressed = false;
 	SetCrossHairHover({});
@@ -635,6 +668,7 @@ auto cCamPreview::OnLeavePanel(wxMouseEvent& evt) -> void
 void cCamPreview::OnMouseCaptureLost(wxMouseCaptureLostEvent& evt)
 {
 	m_MeshCentreDrag.reset();
+	EndAnnulusDrag();
 	EndCrossHairDrag();
 }
 
@@ -837,6 +871,27 @@ void cCamPreview::OnPreviewMouseLeftPressed(wxMouseEvent& evt)
 		return;
 	}
 
+	if (const auto annulusHit = HitTestAnnulus(evt.GetPosition()); annulusHit.Any() && !m_CTRLPressed)
+	{
+		// Clicking the centre of another annulus selects it (and lets it be dragged straight away)
+		if (annulusHit.index != m_ActivatedAnnulusNum)
+		{
+			m_ActivatedAnnulusNum = annulusHit.index;
+			if (m_OnAnnulusChanged) m_OnAnnulusChanged(m_AnnulusVec[m_ActivatedAnnulusNum], false);
+		}
+		m_AnnulusDrag = annulusHit;
+		m_AnnulusHover = annulusHit;
+		// Keep the point grabbed under the mouse, so the centre does not jump on the first move
+		const wxRealPoint c = AnnulusCentreOnCanvas(m_AnnulusVec[annulusHit.index]);
+		m_AnnulusGrabOffset = wxRealPoint(evt.GetPosition().x - c.x, evt.GetPosition().y - c.y);
+		if (!HasCapture()) CaptureMouse();
+		if (annulusHit.part != AnnulusPart::Centre)
+			DragAnnulusTo(evt.GetPosition());
+		SetCursor(AnnulusCursor(annulusHit, evt.GetPosition()));
+		Refresh(false);
+		return;
+	}
+
 	if (!m_CTRLPressed)
 	{
 		const auto hit = HitTestCrossHair(evt.GetPosition());
@@ -869,10 +924,13 @@ void cCamPreview::OnPreviewMouseLeftPressed(wxMouseEvent& evt)
 		Refresh();
 	}
 
-	if (m_DisplayAnnulus)
+	// Ctrl+click places the centre of the selected annulus under the mouse
+	if (m_DisplayAnnulus && m_ActivatedAnnulusNum >= 0 && m_ActivatedAnnulusNum < (int)m_AnnulusVec.size())
 	{
-		m_ParentArguments->xAnnulusCenterPos->ChangeValue(CameraPreviewVariables::CreateStringWithPrecision((int)m_CheckedCursorPosOnImage.x + 1));
-		m_ParentArguments->yAnnulusCenterPos->SetValue(CameraPreviewVariables::CreateStringWithPrecision((int)m_CheckedCursorPosOnImage.y + 1));
+		auto annulus = m_AnnulusVec[m_ActivatedAnnulusNum];
+		annulus.m_Center = wxPoint((int)m_CheckedCursorPosOnImage.x, (int)m_CheckedCursorPosOnImage.y);
+		UpdateAnnulusValues(annulus);
+		if (m_OnAnnulusChanged) m_OnAnnulusChanged(annulus, false);
 
 		Refresh();
 	}
@@ -887,6 +945,7 @@ void cCamPreview::OnPreviewMouseLeftReleased(wxMouseEvent& evt)
 		if (HasCapture()) ReleaseMouse();
 		Refresh(false);
 	}
+	EndAnnulusDrag();
 	EndCrossHairDrag();
 	if (m_Panning)
 	{
@@ -1007,150 +1066,267 @@ auto cCamPreview::DrawPixelValues(wxGraphicsContext* gc) -> void
 
 auto cCamPreview::DrawAnnulus(wxGraphicsContext* gc) -> void
 {
-	if (!m_DisplayAnnulus) return;
+	if (!m_DisplayAnnulus || m_AnnulusVec.empty() || !HasImage()) return;
 
-	if (m_AnnulusVec.empty() || m_ActivatedAnnulusNum == -1) return;
+	const double k = m_ZoomOnOriginalSizeImage > 0.0 ? m_Zoom / m_ZoomOnOriginalSizeImage : 0.0;
+	if (k <= 0.0) return;
 
-	if (!m_ImageData) return;
+	const wxColour accent = m_ContrastDefaultColor;
+	const wxColour halo(0, 0, 0, 150);
+	auto withAlpha = [](const wxColour& c, unsigned char a) { return wxColour(c.Red(), c.Green(), c.Blue(), a); };
 
-	auto CheckIfPixelValueIsInsideTheImage = [&](const int& x, const int& y)
+	// A dark halo under every line keeps it visible on bright and dark images alike
+	auto strokeWithHalo = [&](const wxGraphicsPath& path, const wxColour& colour, double width)
 		{
-			if (x < 0 || x >= m_ImageSize.GetWidth()) return false;
-			if (y < 0 || y >= m_ImageSize.GetHeight()) return false;
-			return true;
+			gc->SetBrush(*wxTRANSPARENT_BRUSH);
+			gc->SetPen(wxPen(halo, width + 2.5));
+			gc->StrokePath(path);
+			gc->SetPen(wxPen(colour, width));
+			gc->StrokePath(path);
 		};
 
-	wxRealPoint actualHalfPixelSize =
+	/* Other annuli: thin outlines; click a centre to select that annulus */
+	for (int i = 0; i < (int)m_AnnulusVec.size(); ++i)
 	{
-		m_Zoom / m_ZoomOnOriginalSizeImage / 2.0,
-		m_Zoom / m_ZoomOnOriginalSizeImage / 2.0,
-	};
+		if (i == m_ActivatedAnnulusNum) continue;
+		const auto& a = m_AnnulusVec[i];
+		const wxRealPoint c = AnnulusCentreOnCanvas(a);
+		const bool hover = m_AnnulusHover.index == i;
+		const wxColour colour = withAlpha(accent, hover ? 255 : 130);
 
-	wxRealPoint drawPoint{};
-	wxSize canvasSize
-	{
-		(int)(m_CanvasSize.GetWidth() / m_Zoom * m_ZoomOnOriginalSizeImage),
-		(int)(m_CanvasSize.GetHeight() / m_Zoom * m_ZoomOnOriginalSizeImage)
-	};
+		wxGraphicsPath path = gc->CreatePath();
+		if (a.m_InnerRadius > 0.0) path.AddCircle(c.x, c.y, a.m_InnerRadius * k);
+		if (a.m_OuterRadius > 0.0) path.AddCircle(c.x, c.y, a.m_OuterRadius * k);
+		strokeWithHalo(path, colour, hover ? 2.0 : 1.0);
 
-	auto imageStartDrawPoint = wxRealPoint
-	(
-		m_StartDrawPos.x * m_Zoom / m_ZoomOnOriginalSizeImage,
-		m_StartDrawPos.y * m_Zoom / m_ZoomOnOriginalSizeImage
-	);
-
-	auto currAnnulus = m_AnnulusVec[m_ActivatedAnnulusNum];
-
-	gc->SetPen(wxPen(m_ContrastDefaultColor, 4));
-
-	// Compute actual center on canvas
-	const double centerX = currAnnulus.m_Center.x * actualHalfPixelSize.x * 2 + imageStartDrawPoint.x + actualHalfPixelSize.x;
-	const double centerY = currAnnulus.m_Center.y * actualHalfPixelSize.y * 2 + imageStartDrawPoint.y + actualHalfPixelSize.y;
-
-	// Draw Center Cross Rotated 45 Degrees (an 'X')
-	{
-		const double crossSize = 10.0; // in pixels, adjust based on zoom if needed
-
-		// Compute 45 deg rotated cross points
-		const double offset = crossSize / std::sqrt(2.0); // diagonal offset for 45 deg lines
-
-		wxPoint2DDouble p1(centerX - offset, centerY - offset);
-		wxPoint2DDouble p2(centerX + offset, centerY + offset);
-		wxPoint2DDouble p3(centerX - offset, centerY + offset);
-		wxPoint2DDouble p4(centerX + offset, centerY - offset);
-
-		wxGraphicsPath crossPath = gc->CreatePath();
-		crossPath.MoveToPoint(p1);
-		crossPath.AddLineToPoint(p2);
-		crossPath.MoveToPoint(p3);
-		crossPath.AddLineToPoint(p4);
-		gc->StrokePath(crossPath);
+		wxGraphicsPath dot = gc->CreatePath();
+		dot.AddCircle(c.x, c.y, hover ? 6.0 : 4.0);
+		gc->SetPen(wxPen(halo, 1.5));
+		gc->SetBrush(wxBrush(colour));
+		gc->DrawPath(dot);
 	}
 
-	const bool isFullyZoomed = !((m_Zoom / m_ZoomOnOriginalSizeImage) < m_MaxZoom);
+	if (m_ActivatedAnnulusNum < 0 || m_ActivatedAnnulusNum >= (int)m_AnnulusVec.size()) return;
 
+	const auto& currAnnulus = m_AnnulusVec[m_ActivatedAnnulusNum];
+	const wxRealPoint c = AnnulusCentreOnCanvas(currAnnulus);
+	const double rInner = currAnnulus.m_InnerRadius * k;
+	const double rOuter = currAnnulus.m_OuterRadius * k;
+	const wxRealPoint imageStartDrawPoint(m_StartDrawPos.x * k, m_StartDrawPos.y * k);
+
+	/* Fill: the exact pixels summed when zoomed in all the way, a smooth ring otherwise */
+	const bool isFullyZoomed = !(k < m_MaxZoom);
 	if (isFullyZoomed)
 	{
-		const int r1Sq = currAnnulus.m_InnerRadius * currAnnulus.m_InnerRadius;
-		const int r2Sq = currAnnulus.m_OuterRadius * currAnnulus.m_OuterRadius;
-
-		const int xStart = std::max(0, currAnnulus.m_Center.x - (int)currAnnulus.m_OuterRadius);
-		const int xEnd = std::min(m_ImageSize.GetWidth() - 1, currAnnulus.m_Center.x + (int)currAnnulus.m_OuterRadius);
-		const int yStart = std::max(0, currAnnulus.m_Center.y - (int)currAnnulus.m_OuterRadius);
-		const int yEnd = std::min(m_ImageSize.GetHeight() - 1, currAnnulus.m_Center.y + (int)currAnnulus.m_OuterRadius);
-
-		wxColour pixelOverlayColor = m_ContrastDefaultColor;
-		pixelOverlayColor.Set(pixelOverlayColor.Red(), pixelOverlayColor.Green(), pixelOverlayColor.Blue(), 100); // alpha
-
-		wxBrush pixelBrush(pixelOverlayColor);
-		gc->SetBrush(pixelBrush);
+		gc->SetBrush(wxBrush(withAlpha(accent, 100)));
 		gc->SetPen(*wxTRANSPARENT_PEN);
-
-		const double pixelDrawWidth = actualHalfPixelSize.x * 2.0;
-		const double pixelDrawHeight = actualHalfPixelSize.y * 2.0;
 
 		ForEachPixelInAnnulus(currAnnulus, [&](int x, int y, uint16_t)
 			{
-				// Compute canvas position
-				const double canvasX = x * pixelDrawWidth + imageStartDrawPoint.x;
-				const double canvasY = y * pixelDrawHeight + imageStartDrawPoint.y;
-
-				// Check if within canvas boundaries (after pan/zoom)
-				if (canvasX + pixelDrawWidth < 0 || canvasX > m_CanvasSize.GetWidth()) return;
-				if (canvasY + pixelDrawHeight < 0 || canvasY > m_CanvasSize.GetHeight()) return;
-
-				gc->DrawRectangle(canvasX, canvasY, pixelDrawWidth, pixelDrawHeight);
+				const double canvasX = x * k + imageStartDrawPoint.x;
+				const double canvasY = y * k + imageStartDrawPoint.y;
+				if (canvasX + k < 0 || canvasX > m_CanvasSize.GetWidth()) return;
+				if (canvasY + k < 0 || canvasY > m_CanvasSize.GetHeight()) return;
+				gc->DrawRectangle(canvasX, canvasY, k, k);
 			});
+	}
+	else if (rOuter > 0.0)
+	{
+		wxGraphicsPath ringPath = gc->CreatePath();
+		ringPath.AddCircle(c.x, c.y, rOuter);
+		ringPath.AddCircle(c.x, c.y, rInner);
+		gc->SetPen(*wxTRANSPARENT_PEN);
+		gc->SetBrush(wxBrush(withAlpha(accent, 70)));
+		gc->FillPath(ringPath); // odd-even fill leaves the inner disc clear
+	}
+
+	/* Which part is under the mouse or being dragged */
+	const AnnulusPart active = m_AnnulusDrag.Any() ? m_AnnulusDrag.part
+		: m_AnnulusHover.index == m_ActivatedAnnulusNum ? m_AnnulusHover.part
+		: AnnulusPart::None;
+
+	/* Rings, each with four grab handles */
+	auto drawRing = [&](double r, AnnulusPart part)
+		{
+			if (r <= 0.0) return;
+			const bool hot = active == part;
+			wxGraphicsPath path = gc->CreatePath();
+			path.AddCircle(c.x, c.y, r);
+			strokeWithHalo(path, hot ? *wxWHITE : accent, hot ? 3.0 : 2.0);
+
+			if (r < 14.0) return; // handles would crowd the centre marker
+			const double h = hot ? 4.5 : 3.5;
+			gc->SetPen(wxPen(halo, 1.5));
+			gc->SetBrush(wxBrush(hot ? accent : *wxWHITE));
+			for (const auto& d : { wxRealPoint(1, 0), wxRealPoint(0, 1), wxRealPoint(-1, 0), wxRealPoint(0, -1) })
+				gc->DrawRectangle(c.x + d.x * r - h, c.y + d.y * r - h, 2 * h, 2 * h);
+		};
+	drawRing(rInner, AnnulusPart::Inner);
+	drawRing(rOuter, AnnulusPart::Outer);
+
+	/* Centre handle: a ring with a cross, like the mesh centre markers */
+	{
+		const bool hot = active == AnnulusPart::Centre;
+		const double r = hot ? 8.0 : 6.0, arm = r + 5.0;
+		wxGraphicsPath cross = gc->CreatePath();
+		cross.MoveToPoint(c.x - arm, c.y); cross.AddLineToPoint(c.x - r + 2.0, c.y);
+		cross.MoveToPoint(c.x + r - 2.0, c.y); cross.AddLineToPoint(c.x + arm, c.y);
+		cross.MoveToPoint(c.x, c.y - arm); cross.AddLineToPoint(c.x, c.y - r + 2.0);
+		cross.MoveToPoint(c.x, c.y + r - 2.0); cross.AddLineToPoint(c.x, c.y + arm);
+		cross.AddCircle(c.x, c.y, r);
+		strokeWithHalo(cross, hot ? *wxWHITE : accent, hot ? 2.0 : 1.5);
+		gc->SetPen(*wxTRANSPARENT_PEN);
+		gc->SetBrush(wxBrush(hot ? *wxWHITE : accent));
+		gc->DrawEllipse(c.x - 1.5, c.y - 1.5, 3.0, 3.0);
+	}
+
+	/* Value badge next to the mouse while a part is hovered or dragged */
+	if (active != AnnulusPart::None)
+	{
+		wxString txt{};
+		switch (active)
+		{
+		case AnnulusPart::Centre:
+			txt = wxString::Format("X %i, Y %i", currAnnulus.m_Center.x + 1, currAnnulus.m_Center.y + 1);
+			break;
+		case AnnulusPart::Inner:
+			txt = wxString::Format("R1 %.1f px", currAnnulus.m_InnerRadius);
+			break;
+		case AnnulusPart::Outer:
+			txt = wxString::Format("R2 %.1f px", currAnnulus.m_OuterRadius);
+			break;
+		default:
+			break;
+		}
+		if (m_AnnulusDrag.Any())
+			txt += "  |  Sum " + CameraPreviewVariables::CreateScientificString(currAnnulus.m_Sum, 2);
+
+		wxFont font(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
+		gc->SetFont(font, *wxWHITE);
+		wxDouble tw{}, th{};
+		gc->GetTextExtent(txt, &tw, &th);
+
+		const wxDouble pad = 5.0;
+		const wxDouble w = tw + 2 * pad, h = th + 2 * pad;
+		const wxSize canvas = GetClientSize();
+		wxDouble x = m_LastMouseCanvasPos.x + 16.0, y = m_LastMouseCanvasPos.y + 18.0;
+		if (x + w > canvas.GetWidth() - 4) x = m_LastMouseCanvasPos.x - w - 10.0;
+		if (y + h > canvas.GetHeight() - 4) y = m_LastMouseCanvasPos.y - h - 10.0;
+
+		gc->SetBrush(wxBrush(wxColour(20, 20, 24, 200)));
+		gc->SetPen(wxPen(withAlpha(accent, 160), 1));
+		wxGraphicsPath badge = gc->CreatePath();
+		badge.AddRoundedRectangle(x, y, w, h, 4.0);
+		gc->DrawPath(badge);
+		gc->DrawText(txt, x + pad, y + pad);
+	}
+}
+
+auto cCamPreview::AnnulusCentreOnCanvas(const CameraPreviewVariables::Annulus& annulus) const -> wxRealPoint
+{
+	const double k = m_ZoomOnOriginalSizeImage > 0.0 ? m_Zoom / m_ZoomOnOriginalSizeImage : 0.0;
+	return wxRealPoint
+	(
+		(m_StartDrawPos.x + annulus.m_Center.x + 0.5) * k,
+		(m_StartDrawPos.y + annulus.m_Center.y + 0.5) * k
+	);
+}
+
+auto cCamPreview::HitTestAnnulus(const wxPoint& canvasPos) const -> AnnulusHit
+{
+	const double k = m_ZoomOnOriginalSizeImage > 0.0 ? m_Zoom / m_ZoomOnOriginalSizeImage : 0.0;
+	if (!m_DisplayAnnulus || !HasImage() || k <= 0.0 || m_AnnulusVec.empty()) return {};
+
+	const double centreGrab = 10.0, ringGrab = 6.0; // canvas px
+
+	/* The selected annulus: centre first, then the nearest ring */
+	if (m_ActivatedAnnulusNum >= 0 && m_ActivatedAnnulusNum < (int)m_AnnulusVec.size())
+	{
+		const auto& a = m_AnnulusVec[m_ActivatedAnnulusNum];
+		const wxRealPoint c = AnnulusCentreOnCanvas(a);
+		const double d = std::hypot(canvasPos.x - c.x, canvasPos.y - c.y);
+		if (d <= centreGrab) return { m_ActivatedAnnulusNum, AnnulusPart::Centre };
+
+		const double dInner = a.m_InnerRadius > 0.0 ? std::abs(d - a.m_InnerRadius * k) : 1e9;
+		const double dOuter = std::abs(d - a.m_OuterRadius * k);
+		if (std::min(dInner, dOuter) <= ringGrab)
+			return { m_ActivatedAnnulusNum, dInner < dOuter ? AnnulusPart::Inner : AnnulusPart::Outer };
+	}
+
+	/* Other annuli: only their centres, to select them */
+	for (int i = 0; i < (int)m_AnnulusVec.size(); ++i)
+	{
+		if (i == m_ActivatedAnnulusNum) continue;
+		const wxRealPoint c = AnnulusCentreOnCanvas(m_AnnulusVec[i]);
+		if (std::hypot(canvasPos.x - c.x, canvasPos.y - c.y) <= centreGrab)
+			return { i, AnnulusPart::Centre };
+	}
+	return {};
+}
+
+auto cCamPreview::AnnulusCursor(const AnnulusHit& hit, const wxPoint& canvasPos) const -> wxStockCursor
+{
+	if (!hit.Any() || hit.index >= (int)m_AnnulusVec.size()) return wxCURSOR_DEFAULT;
+	if (hit.part == AnnulusPart::Centre) return wxCURSOR_SIZING;
+
+	// Resize arrow pointing away from the centre, like the edges of a window
+	const wxRealPoint c = AnnulusCentreOnCanvas(m_AnnulusVec[hit.index]);
+	double angle = std::atan2(canvasPos.y - c.y, canvasPos.x - c.x) * 180.0 / M_PI; // -180..180, y down
+	if (angle < 0.0) angle += 180.0; // a direction and its opposite share an arrow
+	if (angle < 22.5 || angle >= 157.5) return wxCURSOR_SIZEWE;
+	if (angle < 67.5) return wxCURSOR_SIZENWSE;
+	if (angle < 112.5) return wxCURSOR_SIZENS;
+	return wxCURSOR_SIZENESW;
+}
+
+auto cCamPreview::DragAnnulusTo(const wxPoint& canvasPos) -> void
+{
+	const double k = m_ZoomOnOriginalSizeImage > 0.0 ? m_Zoom / m_ZoomOnOriginalSizeImage : 0.0;
+	if (!HasImage() || k <= 0.0 || !m_AnnulusDrag.Any()) return;
+	if (m_AnnulusDrag.index != m_ActivatedAnnulusNum || m_ActivatedAnnulusNum >= (int)m_AnnulusVec.size()) return;
+
+	auto annulus = m_AnnulusVec[m_ActivatedAnnulusNum];
+	const auto before = annulus;
+
+	if (m_AnnulusDrag.part == AnnulusPart::Centre)
+	{
+		annulus.m_Center = wxPoint
+		(
+			(int)std::floor((canvasPos.x - m_AnnulusGrabOffset.x) / k - m_StartDrawPos.x),
+			(int)std::floor((canvasPos.y - m_AnnulusGrabOffset.y) / k - m_StartDrawPos.y)
+		);
 	}
 	else
 	{
-		// fallback to drawing semi-transparent ring as before
-		const double rInner = currAnnulus.m_InnerRadius * actualHalfPixelSize.y * 2;
-		const double rOuter = currAnnulus.m_OuterRadius * actualHalfPixelSize.y * 2;
-
-		if (rOuter > 0.0)
-		{
-			wxGraphicsPath ringPath = gc->CreatePath();
-			ringPath.AddCircle(centerX, centerY, rOuter);
-			ringPath.AddCircle(centerX, centerY, rInner);
-
-			wxColour fillColor = m_ContrastDefaultColor;
-			fillColor.Set(fillColor.Red(), fillColor.Green(), fillColor.Blue(), 80);
-
-			gc->SetBrush(gc->CreateBrush(wxBrush(fillColor, wxBRUSHSTYLE_SOLID)));
-			gc->FillPath(ringPath);
-		}
+		const wxRealPoint c = AnnulusCentreOnCanvas(annulus);
+		const double r = std::round(std::hypot(canvasPos.x - c.x, canvasPos.y - c.y) / k * 10.0) / 10.0;
+		(m_AnnulusDrag.part == AnnulusPart::Inner ? annulus.m_InnerRadius : annulus.m_OuterRadius) = r;
 	}
 
-	gc->SetPen(wxPen(m_ContrastDefaultColor, 4));
+	// Clamps the centre to the image and keeps R1 < R2, then recalculates the sum
+	UpdateAnnulusValues(annulus);
+	if (annulus.m_Center == before.m_Center
+		&& annulus.m_InnerRadius == before.m_InnerRadius
+		&& annulus.m_OuterRadius == before.m_OuterRadius) return;
 
-	// Draw Inner Radius
-	if (currAnnulus.m_InnerRadius)
-	{
-		wxGraphicsPath path = gc->CreatePath();
-		path.AddCircle
-		(
-			centerX,
-			centerY,
-			currAnnulus.m_InnerRadius * actualHalfPixelSize.y * 2
-		);
+	if (m_OnAnnulusChanged) m_OnAnnulusChanged(annulus, false);
+	Refresh(false);
+	Update();
+}
 
-		gc->StrokePath(path);
-	}
+auto cCamPreview::SetAnnulusHover(const AnnulusHit& hit) -> void
+{
+	if (hit == m_AnnulusHover) return;
+	m_AnnulusHover = hit;
+	Refresh(false);
+}
 
-	// Draw Outer Radius
-	if (currAnnulus.m_OuterRadius)
-	{
-		wxGraphicsPath path = gc->CreatePath();
-		path.AddCircle
-		(
-			centerX,
-			centerY,
-			currAnnulus.m_OuterRadius * actualHalfPixelSize.y * 2
-		);
-
-		gc->StrokePath(path);
-	}
+auto cCamPreview::EndAnnulusDrag() -> void
+{
+	if (!m_AnnulusDrag.Any()) return;
+	m_AnnulusDrag = {};
+	if (HasCapture()) ReleaseMouse();
+	Refresh(false);
 }
 
 auto cCamPreview::DrawImageStatistics(wxGraphicsContext* gc) -> void
@@ -1609,8 +1785,9 @@ auto cCamPreview::RemoveAnnulusByID(const long& id) -> void
 	if (hadSelection)
 		selectedID = m_AnnulusVec[m_ActivatedAnnulusNum].GetID();
 
-	std::erase_if(m_AnnulusVec, [id](const CameraPreviewVariables::Annulus& a) 
+	std::erase_if(m_AnnulusVec, [id](const CameraPreviewVariables::Annulus& a)
 		{ return a.GetID() == id; });
+	m_AnnulusHover = {}; // indices shifted
 
 	m_ActivatedAnnulusNum = -1;
 	if (hadSelection && selectedID != id)
@@ -1677,6 +1854,12 @@ auto cCamPreview::UpdateAnnulusValues(CameraPreviewVariables::Annulus& annulus) 
 
 	CalculateSumInsideAnnulus(annulus);
 	m_AnnulusVec[m_ActivatedAnnulusNum] = annulus;
+}
+
+auto cCamPreview::GetActiveAnnulusID() const -> long
+{
+	if (m_ActivatedAnnulusNum < 0 || m_ActivatedAnnulusNum >= (int)m_AnnulusVec.size()) return -1;
+	return m_AnnulusVec[m_ActivatedAnnulusNum].GetID();
 }
 
 auto cCamPreview::ResetFPS() -> void

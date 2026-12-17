@@ -333,6 +333,11 @@ public:
 	auto CalculateSumInsideAnnulus(CameraPreviewVariables::Annulus& annulus) -> void;
 	auto SetAnnulusIDSelected(const long& id) -> CameraPreviewVariables::Annulus;
 	auto UpdateAnnulusValues(CameraPreviewVariables::Annulus& annulus) -> void;
+	/// ID of the annulus being edited, -1 if none
+	auto GetActiveAnnulusID() const -> long;
+	/// Called when an annulus changes on the preview: dragged or resized with the mouse,
+	/// selected by clicking its centre, or its sum recalculated for a new frame
+	auto SetAnnulusChangedHandler(std::function<void(const CameraPreviewVariables::Annulus&, bool onlySumChanged)> handler) -> void { m_OnAnnulusChanged = std::move(handler); }
 
 	void ActivateFPSDisplaying(bool show = true) { m_ShowFPS = show; Refresh(); }
 
@@ -435,8 +440,28 @@ private:
 	void DrawCrossHair(wxGraphicsContext* graphics_context);
 	auto DrawPixelValues(wxGraphicsContext* gc) -> void;
 
-	/* Annulus */
+	/* Annulus: drag the centre handle to move it, drag a ring to change its radius,
+	   click the centre of another annulus to select it */
 	auto DrawAnnulus(wxGraphicsContext* gc) -> void;
+	enum class AnnulusPart { None, Centre, Inner, Outer };
+	struct AnnulusHit
+	{
+		int index{ -1 };
+		AnnulusPart part{ AnnulusPart::None };
+		bool Any() const { return index >= 0 && part != AnnulusPart::None; }
+		bool operator==(const AnnulusHit&) const = default;
+	};
+	/// Canvas point of the annulus centre (the middle of its centre pixel)
+	auto AnnulusCentreOnCanvas(const CameraPreviewVariables::Annulus& annulus) const -> wxRealPoint;
+	auto HitTestAnnulus(const wxPoint& canvasPos) const -> AnnulusHit;
+	auto AnnulusCursor(const AnnulusHit& hit, const wxPoint& canvasPos) const -> wxStockCursor;
+	auto DragAnnulusTo(const wxPoint& canvasPos) -> void;
+	auto SetAnnulusHover(const AnnulusHit& hit) -> void;
+	auto EndAnnulusDrag() -> void;
+	AnnulusHit m_AnnulusHover{}, m_AnnulusDrag{};
+	wxPoint m_LastMouseCanvasPos{};
+	wxRealPoint m_AnnulusGrabOffset{}; ///< mouse minus centre on the canvas when a centre drag starts
+	std::function<void(const CameraPreviewVariables::Annulus&, bool onlySumChanged)> m_OnAnnulusChanged{};
 
 	auto DrawImageStatistics(wxGraphicsContext* gc) -> void;
 

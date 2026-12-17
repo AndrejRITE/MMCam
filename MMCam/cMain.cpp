@@ -1060,6 +1060,11 @@ void cMain::CreateLeftSide(wxWindow* parent, wxSizer* left_side_sizer)
 			ShowMeshCentreInControls(kind);
 		});
 
+	m_CamPreview->SetAnnulusChangedHandler([this](const CameraPreviewVariables::Annulus& annulus, bool onlySumChanged)
+		{
+			OnAnnulusChangedOnPreview(annulus, onlySumChanged);
+		});
+
 	m_SpectroscopyHistogramPanel = std::make_unique<cSpectroscopyHistogramPanel>
 		(
 			m_LeftPreviewSplitter,
@@ -3199,13 +3204,13 @@ auto cMain::CreateAnnulusPage(wxWindow* parent) -> wxWindow*
 			};
 
 		m_ToolsControls->annulusCenterXTxtCtrl = makeIntCtrl(MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_CENTER_X_TXT_CTRL,
-			"Horizontal centre of the selected annulus [px], counted from 1.\nCtrl+click on the image to place it there.");
+			"Horizontal centre of the selected annulus [px], counted from 1.\nOn the image: drag the centre handle, or Ctrl+click to place it.");
 		m_ToolsControls->annulusCenterYTxtCtrl = makeIntCtrl(MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_CENTER_Y_TXT_CTRL,
-			"Vertical centre of the selected annulus [px], counted from 1.\nCtrl+click on the image to place it there.");
+			"Vertical centre of the selected annulus [px], counted from 1.\nOn the image: drag the centre handle, or Ctrl+click to place it.");
 		m_ToolsControls->annulusR1TxtCtrl = makeRadiusCtrl(MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_R1_TXT_CTRL,
-			"Inner radius R1 [px]. Press Enter to apply.");
+			"Inner radius R1 [px]. Press Enter to apply.\nOn the image: drag the inner ring.");
 		m_ToolsControls->annulusR2TxtCtrl = makeRadiusCtrl(MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_R2_TXT_CTRL,
-			"Outer radius R2 [px]. Press Enter to apply.");
+			"Outer radius R2 [px]. Press Enter to apply.\nOn the image: drag the outer ring.");
 
 		addLabel("Centre [px]", wxRIGHT);
 		addLabel("X");
@@ -3234,7 +3239,7 @@ auto cMain::CreateAnnulusPage(wxWindow* parent) -> wxWindow*
 			);
 
 		m_ToolsControls->annulusListCtrl->SetMinSize(FromDIP(wxSize(-1, 110)));
-		m_ToolsControls->annulusListCtrl->SetToolTip("Click a row to select an annulus and edit it above.\n\"Sum\" is the total intensity inside the ring.");
+		m_ToolsControls->annulusListCtrl->SetToolTip("Click a row, or the centre of an annulus on the image, to select it.\n\"Sum\" is the total intensity inside the ring, updated with every frame.");
 
 		m_ToolsControls->annulusListCtrl->Bind
 		(
@@ -7741,6 +7746,36 @@ auto cMain::UpdateAnnulusTextCtrls(const long& index, const CameraPreviewVariabl
 		);
 	}
 	++columnNumber;
+}
+
+auto cMain::OnAnnulusChangedOnPreview(const CameraPreviewVariables::Annulus& annulus, bool onlySumChanged) -> void
+{
+	if (!m_ToolsControls || !m_ToolsControls->annulusListCtrl) return;
+	auto list = m_ToolsControls->annulusListCtrl.get();
+
+	const long row = list->FindItem(-1, static_cast<wxUIntPtr>(annulus.GetID()));
+	if (row == wxNOT_FOUND) return;
+
+	// A new frame only changes the sum: leave the editors alone, the user may be typing in them
+	if (onlySumChanged)
+	{
+		const auto strVal = CameraPreviewVariables::CreateScientificString(annulus.m_Sum, 2);
+		if (list->GetItemText(row, 5) != strVal)
+			list->SetItem(row, 5, strVal);
+		return;
+	}
+
+	// Dragged, Ctrl+clicked or selected on the preview: select its row and show its values
+	if (!(list->GetItemState(row, wxLIST_STATE_SELECTED) & wxLIST_STATE_SELECTED))
+	{
+		long item = -1;
+		while ((item = list->GetNextItem(item, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED)) != -1)
+			list->SetItemState(item, 0, wxLIST_STATE_SELECTED);
+		list->SetItemState(row, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
+		list->EnsureVisible(row);
+	}
+
+	UpdateAnnulusTextCtrls(row, annulus);
 }
 
 auto cMain::ExtractAnnulusFromTextCtrls() const -> CameraPreviewVariables::Annulus

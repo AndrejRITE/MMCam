@@ -410,9 +410,11 @@
       <ul>
         <li>Toggle with the annulus tool button or <kbd>A</kbd>.</li>
         <li><strong>Add</strong> an annulus with the green ＋ button; it is centred on the detected spot. Remove the selected one with the pink − button.</li>
-        <li>Select a row in the table to make that annulus active; only the active one is drawn.</li>
-        <li>Set the centre with <span class="ui">X / Y [px]</span> or <kbd>Ctrl</kbd> + click in the preview; set <span class="ui">R1</span> &lt; <span class="ui">R2</span> in the radius fields.</li>
-        <li>The table lists the sum of the signal inside every annulus.</li>
+        <li>Select a row in the table, or click the centre dot of an annulus in the preview, to make it active. The active annulus is drawn in full; the others as thin outlines.</li>
+        <li><strong>Move</strong> it by dragging its centre handle (the ring with a cross), or <kbd>Ctrl</kbd> + click where the centre should go.</li>
+        <li><strong>Resize</strong> it by dragging the inner (R1) or outer (R2) ring; the small squares on each ring show where to grab. A badge next to the mouse shows the value and the sum while you drag.</li>
+        <li>The same values can be typed into <span class="ui">X / Y [px]</span> and <span class="ui">R1 / R2</span>; R1 always stays below R2.</li>
+        <li>The table lists the sum of the signal inside every annulus, updated with every frame.</li>
       </ul>
     </div>
   </div>
@@ -653,6 +655,7 @@
     <tr><td>Move the view</td><td>Click / drag in the minimap</td></tr>
     <tr><td>Place crosshair or annulus centre</td><td><kbd>Ctrl</kbd> + click</td></tr>
     <tr><td>Move profile lines / mesh centres</td><td>Drag them</td></tr>
+    <tr><td>Move / resize the annulus</td><td>Drag its centre handle / its inner or outer ring</td></tr>
   </table>
 </section>
 
