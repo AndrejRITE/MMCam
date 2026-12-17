@@ -149,7 +149,7 @@ namespace CameraTest
 		size_t point_index{};       // 0-based
 		size_t point_count{};
 		int frame_in_point{};       // 1-based
-		std::string point_text{};   // "exposure 300000 ms, T -10.0 °C"
+		std::string point_text{};   // "exposure 300000 ms, T -10.0 degC"
 		std::string phase{};        // "Exposing", "Waiting for temperature", ...
 		double exposure_s{};        // of the frame being exposed (for a countdown)
 		bool exposing{};

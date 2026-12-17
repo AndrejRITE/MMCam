@@ -174,10 +174,10 @@ wxBEGIN_EVENT_TABLE(cMain, wxFrame)
 
 	/* ROI */
 	EVT_CHECKBOX(MainFrameVariables::ID::RIGHT_CAM_ROI_CENTRICAL_MODE_CHECK_BOX, cMain::OnCentricalModeROICheckBox)
-	EVT_TEXT(MainFrameVariables::ID::RIGHT_CAM_ROI_START_X_TXT_CTRL, cMain::OnROITxtCtrls)
-	EVT_TEXT(MainFrameVariables::ID::RIGHT_CAM_ROI_START_Y_TXT_CTRL, cMain::OnROITxtCtrls)
-	EVT_TEXT(MainFrameVariables::ID::RIGHT_CAM_ROI_WIDTH_TXT_CTRL, cMain::OnROITxtCtrls)
-	EVT_TEXT(MainFrameVariables::ID::RIGHT_CAM_ROI_HEIGHT_TXT_CTRL, cMain::OnROITxtCtrls)
+	EVT_TEXT_ENTER(MainFrameVariables::ID::RIGHT_CAM_ROI_START_X_TXT_CTRL, cMain::OnROITxtCtrls)
+	EVT_TEXT_ENTER(MainFrameVariables::ID::RIGHT_CAM_ROI_START_Y_TXT_CTRL, cMain::OnROITxtCtrls)
+	EVT_TEXT_ENTER(MainFrameVariables::ID::RIGHT_CAM_ROI_WIDTH_TXT_CTRL, cMain::OnROITxtCtrls)
+	EVT_TEXT_ENTER(MainFrameVariables::ID::RIGHT_CAM_ROI_HEIGHT_TXT_CTRL, cMain::OnROITxtCtrls)
 	EVT_BUTTON(MainFrameVariables::ID::RIGHT_CAM_ROI_REFRESH_BTN, cMain::OnRefreshROISettingsBtn)
 
 	/* Spectroscopy */
@@ -331,7 +331,10 @@ cMain::cMain(const wxString& title_)
 		m_CameraROIToolsControls->startY_px->ChangeValue(CameraPreviewVariables::CreateStringWithPrecision(m_OutputImageSize.GetHeight() / 5, 0));
 
 		m_CameraROIToolsControls->width_px->ChangeValue(CameraPreviewVariables::CreateStringWithPrecision(m_OutputImageSize.GetWidth() / 2, 0));
-		m_CameraROIToolsControls->height_px->SetValue(CameraPreviewVariables::CreateStringWithPrecision(m_OutputImageSize.GetHeight() / 2, 0));
+		m_CameraROIToolsControls->height_px->ChangeValue(CameraPreviewVariables::CreateStringWithPrecision(m_OutputImageSize.GetHeight() / 2, 0));
+
+		wxCommandEvent applyEvt(wxEVT_TEXT_ENTER, MainFrameVariables::ID::RIGHT_CAM_ROI_HEIGHT_TXT_CTRL);
+		ProcessEvent(applyEvt);
 	}
 
 #endif // ROI_CHECK
@@ -970,7 +973,7 @@ void cMain::CreateLeftAndRightSide()
 	// Left container panel
 	m_LeftPanel->SetSizer(leftSizer);
 
-	// Right container (scrolled) — reuse your member so existing code still works
+	// Right container (scrolled) - reuse your member so existing code still works
 	m_RightSidePanel = new wxScrolledWindow
 	(
 		m_TopSplitter, 
@@ -2085,7 +2088,7 @@ auto cMain::CreateCameraPage(wxWindow* parent) -> wxWindow*
 	{
 		// Temperature
 		{
-			addFormLabel(wxString::FromUTF8("Sensor temperature [\xC2\xB0" "C]"), "Target temperature of the cooled sensor");
+			addFormLabel(wxT("Sensor temperature [degC]"), "Target temperature of the cooled sensor");
 
 			wxFloatingPointValidator<float>	temp_val(1, NULL);
 			temp_val.SetMin(-50.f);
@@ -2337,186 +2340,127 @@ auto cMain::CreateCameraROIPage(wxWindow* parent) -> wxWindow*
 	wxPanel* page = new wxPanel(parent);
 	wxSizer* sizerPage = new wxBoxSizer(wxVERTICAL);
 
-	wxSize txtCtrlSize = { 64, 20 };
-
 	m_CameraROIToolsControls = std::make_unique<MainFrameVariables::CameraROITabControls>();
 
+	const int pad = FromDIP(10);
+	const wxSize txtCtrlSize = FromDIP(wxSize(72, -1));
+
+	/* Centred mode */
 	{
-		sizerPage->AddStretchSpacer();
+		m_CameraROIToolsControls->centricalMode = std::make_unique<wxCheckBox>
+			(
+				page, 
+				MainFrameVariables::ID::RIGHT_CAM_ROI_CENTRICAL_MODE_CHECK_BOX, 
+				wxT("Centre the ROI on the sensor")
+			);
 
-		/* Centrical Mode */
-		{
-			m_CameraROIToolsControls->centricalMode = std::make_unique<wxCheckBox>
-				(
-					page, 
-					MainFrameVariables::ID::RIGHT_CAM_ROI_CENTRICAL_MODE_CHECK_BOX, 
-					wxT("Centrical")
-				);
+		m_CameraROIToolsControls->centricalMode->SetValue(true);
+		m_CameraROIToolsControls->centricalMode->SetToolTip("When checked, the start position is calculated so the ROI stays centred on the sensor.\nUncheck it to type the start position yourself.");
 
-			m_CameraROIToolsControls->centricalMode->SetValue(true);
-			m_CameraROIToolsControls->centricalMode->SetHelpText("When checked, the ROI start position is adjusted so the ROI is centered on the sensor (symmetrically on both axes)");
+		sizerPage->Add(m_CameraROIToolsControls->centricalMode.get(), 0, wxLEFT | wxRIGHT | wxTOP, pad);
+	}
 
-			sizerPage->Add(m_CameraROIToolsControls->centricalMode.get(), 0, wxCENTER);
-		}
+	/* Start / Size form: label, X-value, label, Y-value */
+	{
+		auto form = new wxFlexGridSizer(5, FromDIP(wxSize(8, 6)));
 
-		sizerPage->AddSpacer(5);
-
-		/* Start Position */
-		{
-			auto horSizer = new wxBoxSizer(wxHORIZONTAL);
-			sizerPage->Add(horSizer, 0, wxCENTER);
-
-			/* X Start Position */
+		auto makeCtrl = [&](int id, const wxString& tooltip) -> std::unique_ptr<wxTextCtrl>
 			{
-				auto sizer = new wxStaticBoxSizer(wxHORIZONTAL, page, "&X");
-				horSizer->Add(sizer, 0, wxEXPAND);
-
-				wxIntegerValidator<int>	val(NULL, wxNUM_VAL_ZERO_AS_BLANK);
-				val.SetMin(1);
-				val.SetMax(100'000);
-
-				m_CameraROIToolsControls->startX_px = std::make_unique<wxTextCtrl>
+				auto ctrl = std::make_unique<wxTextCtrl>
 					(
 						page,
-						MainFrameVariables::ID::RIGHT_CAM_ROI_START_X_TXT_CTRL,
+						id,
 						wxT("1"),
 						wxDefaultPosition,
 						txtCtrlSize,
-						wxTE_CENTRE
+						wxTE_CENTRE | wxTE_PROCESS_ENTER,
+						wxTextValidator(wxFILTER_DIGITS)
 					);
+				ctrl->SetToolTip(tooltip + "\nPress Enter (or leave the field) to apply.");
+				ctrl->Disable();
 
-				m_CameraROIToolsControls->startX_px->SetHelpText("Horizontal ROI start position relative to the sensor origin");
-				m_CameraROIToolsControls->startX_px->Disable();
+				// Typing does not reconfigure the camera on every key press; apply once the user is done
+				ctrl->Bind(wxEVT_KILL_FOCUS, [this, id](wxFocusEvent& e)
+					{
+						e.Skip();
+						auto txt = wxDynamicCast(e.GetEventObject(), wxTextCtrl);
+						if (txt && txt->IsModified())
+						{
+							wxCommandEvent apply(wxEVT_TEXT_ENTER, id);
+							ProcessEvent(apply);
+						}
+					});
+				return ctrl;
+			};
 
-				sizer->Add(m_CameraROIToolsControls->startX_px.get(), 0, wxEXPAND);
-			}
-
-			horSizer->AddSpacer(5);
-
-			/* Y Start Position */
+		auto addLabel = [&](const wxString& text)
 			{
-				auto sizer = new wxStaticBoxSizer(wxHORIZONTAL, page, "&Y");
-				horSizer->Add(sizer, 0, wxEXPAND);
+				form->Add(new wxStaticText(page, wxID_ANY, text), 0, wxALIGN_CENTER_VERTICAL);
+			};
 
-				wxIntegerValidator<int>	val(NULL, wxNUM_VAL_ZERO_AS_BLANK);
-				val.SetMin(1);
-				val.SetMax(100'000);
-
-				m_CameraROIToolsControls->startY_px = std::make_unique<wxTextCtrl>
-					(
-						page,
-						MainFrameVariables::ID::RIGHT_CAM_ROI_START_Y_TXT_CTRL,
-						wxT("1"),
-						wxDefaultPosition,
-						txtCtrlSize,
-						wxTE_CENTRE
-					);
-
-				m_CameraROIToolsControls->startY_px->SetHelpText("Vertical ROI start position relative to the sensor origin");
-				m_CameraROIToolsControls->startY_px->Disable();
-
-				sizer->Add(m_CameraROIToolsControls->startY_px.get(), 0, wxEXPAND);
-			}
-		}
-
-		sizerPage->AddSpacer(5);
-
-		/* Dimensions */
+		// Column headers
+		form->AddSpacer(0);
 		{
-			auto horSizer = new wxBoxSizer(wxHORIZONTAL);
-			sizerPage->Add(horSizer, 0, wxCENTER);
-
-			/* Width */
-			{
-				auto sizer = new wxStaticBoxSizer(wxHORIZONTAL, page, "&Width");
-				horSizer->Add(sizer, 0, wxEXPAND);
-
-				wxIntegerValidator<int>	val(NULL, wxNUM_VAL_ZERO_AS_BLANK);
-				val.SetMin(1);
-				val.SetMax(100'000);
-
-				m_CameraROIToolsControls->width_px = std::make_unique<wxTextCtrl>
-					(
-						page,
-						MainFrameVariables::ID::RIGHT_CAM_ROI_WIDTH_TXT_CTRL,
-						wxT("1"),
-						wxDefaultPosition,
-						txtCtrlSize,
-						wxTE_CENTRE
-					);
-
-				m_CameraROIToolsControls->width_px->SetHelpText("ROI width in pixels");
-				m_CameraROIToolsControls->width_px->Disable();
-
-				sizer->Add(m_CameraROIToolsControls->width_px.get(), 0, wxEXPAND);
-			}
-
-			horSizer->AddSpacer(5);
-
-			/* Height */
-			{
-				auto sizer = new wxStaticBoxSizer(wxHORIZONTAL, page, "&Height");
-				horSizer->Add(sizer, 0, wxEXPAND);
-
-				wxIntegerValidator<int>	val(NULL, wxNUM_VAL_ZERO_AS_BLANK);
-				val.SetMin(1);
-				val.SetMax(100'000);
-
-				m_CameraROIToolsControls->height_px = std::make_unique<wxTextCtrl>
-					(
-						page,
-						MainFrameVariables::ID::RIGHT_CAM_ROI_HEIGHT_TXT_CTRL,
-						wxT("1"),
-						wxDefaultPosition,
-						txtCtrlSize,
-						wxTE_CENTRE
-					);
-
-				m_CameraROIToolsControls->height_px->SetHelpText("ROI height in pixels");
-				m_CameraROIToolsControls->height_px->Disable();
-
-				sizer->Add(m_CameraROIToolsControls->height_px.get(), 0, wxEXPAND);
-			}
+			auto st = new wxStaticText(page, wxID_ANY, "Horizontal");
+			st->SetFont(st->GetFont().Smaller());
+			form->Add(st, 0, wxALIGN_CENTER_HORIZONTAL);
 		}
-
-		sizerPage->AddSpacer(5);
-
-		/* Refresh */
 		{
-			auto horSizer = new wxBoxSizer(wxHORIZONTAL);
-			sizerPage->Add(horSizer, 0, wxCENTER);
-
-			auto size = wxSize(32, 32);
-
-			wxBitmap bmp{};
-			{
-				auto bitmap = wxART_REFRESH;
-				auto client = wxART_CLIENT_MATERIAL_ROUND;
-				auto color = wxColour(0, 128, 255);
-
-				bmp = wxMaterialDesignArtProvider::GetBitmap
-				(
-					bitmap,
-					client,
-					size,
-					color
-				);
-			}
-
-			m_CameraROIToolsControls->refresh = std::make_unique<wxBitmapButton>
-				(
-					page, 
-					MainFrameVariables::ID::RIGHT_CAM_ROI_REFRESH_BTN, 
-					bmp
-				);
-
-			m_CameraROIToolsControls->refresh->Disable();
-			m_CameraROIToolsControls->refresh->SetHelpText("Reset the Region of Interest to the full camera sensor size");
-
-			horSizer->Add(m_CameraROIToolsControls->refresh.get(), 0, wxEXPAND);
+			auto st = new wxStaticText(page, wxID_ANY, "Vertical");
+			st->SetFont(st->GetFont().Smaller());
+			form->Add(st, 0, wxALIGN_CENTER_HORIZONTAL);
 		}
+		form->AddSpacer(0);
+		form->AddSpacer(0);
 
-		sizerPage->AddStretchSpacer();
+		m_CameraROIToolsControls->startX_px = makeCtrl(MainFrameVariables::ID::RIGHT_CAM_ROI_START_X_TXT_CTRL, "Horizontal start of the ROI, counted from 1 at the sensor's left edge [px]");
+		m_CameraROIToolsControls->startY_px = makeCtrl(MainFrameVariables::ID::RIGHT_CAM_ROI_START_Y_TXT_CTRL, "Vertical start of the ROI, counted from 1 at the sensor's top edge [px]");
+		m_CameraROIToolsControls->width_px = makeCtrl(MainFrameVariables::ID::RIGHT_CAM_ROI_WIDTH_TXT_CTRL, "ROI width [px]");
+		m_CameraROIToolsControls->height_px = makeCtrl(MainFrameVariables::ID::RIGHT_CAM_ROI_HEIGHT_TXT_CTRL, "ROI height [px]");
+
+		addLabel("Start [px]");
+		form->Add(m_CameraROIToolsControls->startX_px.get(), 0, wxALIGN_CENTER_VERTICAL);
+		form->Add(m_CameraROIToolsControls->startY_px.get(), 0, wxALIGN_CENTER_VERTICAL);
+		form->AddSpacer(0);
+		form->AddSpacer(0);
+
+		addLabel("Size [px]");
+		form->Add(m_CameraROIToolsControls->width_px.get(), 0, wxALIGN_CENTER_VERTICAL);
+		form->Add(m_CameraROIToolsControls->height_px.get(), 0, wxALIGN_CENTER_VERTICAL);
+		form->AddSpacer(0);
+		form->AddSpacer(0);
+
+		sizerPage->Add(form, 0, wxLEFT | wxRIGHT | wxTOP, pad);
+	}
+
+	/* Reset to full sensor */
+	{
+		auto bmp = wxMaterialDesignArtProvider::GetBitmap
+		(
+			wxART_REFRESH,
+			wxART_CLIENT_MATERIAL_ROUND,
+			wxSize(20, 20),
+			m_DefaultWidgetsColor
+		);
+
+		m_CameraROIToolsControls->refresh = std::make_unique<wxButton>
+			(
+				page, 
+				MainFrameVariables::ID::RIGHT_CAM_ROI_REFRESH_BTN, 
+				wxT("Full sensor")
+			);
+		m_CameraROIToolsControls->refresh->SetBitmap(bmp);
+		m_CameraROIToolsControls->refresh->SetBitmapMargins(FromDIP(6), 0);
+		m_CameraROIToolsControls->refresh->SetToolTip("Reset the Region of Interest to the full camera sensor");
+		m_CameraROIToolsControls->refresh->Disable();
+
+		sizerPage->Add(m_CameraROIToolsControls->refresh.get(), 0, wxLEFT | wxRIGHT | wxTOP, pad);
+	}
+
+	{
+		auto hint = new wxStaticText(page, wxID_ANY, "Type a value and press Enter to apply it to the camera.");
+		hint->SetForegroundColour(wxColour(150, 150, 155));
+		sizerPage->Add(hint, 0, wxALL, pad);
 	}
 
 	page->SetSizer(sizerPage);
@@ -2745,227 +2689,113 @@ auto cMain::CreatePostprocessingPage(wxWindow* parent) -> wxWindow*
 	wxPanel* page = new wxPanel(parent);
 	wxSizer* sizerPage = new wxBoxSizer(wxVERTICAL);
 
-	auto bmpSize = wxSize(20, 20);
+	const int pad = FromDIP(10);
 
-	// Background Subtraction
-	{
-		auto horSizer = new wxStaticBoxSizer(wxHORIZONTAL, page, "&Background Subtraction");
+	auto sectionCaption = [page](const wxString& text)
 		{
-			m_BackgroundSubtractionCheckBox = std::make_unique<wxCheckBox>
+			auto caption = new wxStaticText(page, wxID_ANY, text);
+			caption->SetFont(caption->GetFont().Bold());
+			return caption;
+		};
+
+	auto makeOpenBtn = [&](int id, const wxString& tooltip)
+		{
+			auto bmp = wxMaterialDesignArtProvider::GetBitmap
+			(
+				wxART_FOLDER_OPEN,
+				wxART_CLIENT_MATERIAL_ROUND,
+				wxSize(20, 20),
+				m_DefaultWidgetsColor
+			);
+			auto btn = std::make_unique<wxBitmapButton>(page, id, bmp);
+			btn->SetToolTip(tooltip);
+			btn->Disable();
+			return btn;
+		};
+
+	auto makeFileNameCtrl = [&](int id)
+		{
+			auto ctrl = std::make_unique<wxTextCtrl>
 				(
 					page,
-					MainFrameVariables::ID::RIGHT_TOOLS_BACKGROUND_SUBTRACTION_CHECKBOX,
-					wxT("Enable")
-				);
-
-			m_BackgroundSubtractionCheckBox->Disable();
-
-			horSizer->Add(m_BackgroundSubtractionCheckBox.get(), 0, wxALIGN_CENTER | wxALL, 5);
-
-			m_BackgroundSubtractionFileNameTxtCtrl = std::make_unique<wxTextCtrl>
-				(
-					page,
-					MainFrameVariables::ID::RIGHT_TOOLS_BACKGROUND_SUBTRACTION_FILENAME_TXT_CTRL,
+					id,
 					wxT("No file selected"),
 					wxDefaultPosition,
 					wxDefaultSize,
 					wxTE_READONLY
 				);
+			ctrl->SetForegroundColour(m_IncorrectFilePathColor);
+			return ctrl;
+		};
 
-			m_BackgroundSubtractionFileNameTxtCtrl->SetForegroundColour(m_IncorrectFilePathColor);
+	// Background subtraction
+	{
+		sizerPage->Add(sectionCaption("Background subtraction"), 0, wxLEFT | wxRIGHT | wxTOP, pad);
 
-			horSizer->Add(m_BackgroundSubtractionFileNameTxtCtrl.get(), 1, wxALIGN_CENTER);
+		m_BackgroundSubtractionCheckBox = std::make_unique<wxCheckBox>
+			(
+				page,
+				MainFrameVariables::ID::RIGHT_TOOLS_BACKGROUND_SUBTRACTION_CHECKBOX,
+				wxT("Subtract a background image")
+			);
+		m_BackgroundSubtractionCheckBox->SetToolTip("Subtract a dark/background frame from every captured image.\nYou are asked for the file if none is loaded yet.");
+		m_BackgroundSubtractionCheckBox->Disable();
+		sizerPage->Add(m_BackgroundSubtractionCheckBox.get(), 0, wxLEFT | wxRIGHT | wxTOP, pad);
 
-			{
-				wxBitmap bmp{};
-				{
-					auto bitmap = wxART_FILE_OPEN;
-					auto client = wxART_CLIENT_MATERIAL_ROUND;
-					auto color = m_DefaultWidgetsColor;
-
-					bmp = wxMaterialDesignArtProvider::GetBitmap
-					(
-						bitmap,
-						client,
-						bmpSize,
-						color
-					);
-				}
-
-				m_BackgroundSubtractionLoadFileBtn = std::make_unique<wxBitmapButton>
-					(
-						page,
-						MainFrameVariables::ID::RIGHT_TOOLS_BACKGROUND_SUBTRACTION_LOAD_FILE_BTN,
-						bmp
-					);
-
-				m_BackgroundSubtractionLoadFileBtn->Disable();
-			}
-
-			horSizer->Add(m_BackgroundSubtractionLoadFileBtn.get(), 0, wxALIGN_CENTER | wxALL, 5);
-		}
-
-		sizerPage->Add(horSizer, 0, wxEXPAND);
+		auto row = new wxBoxSizer(wxHORIZONTAL);
+		m_BackgroundSubtractionFileNameTxtCtrl = makeFileNameCtrl(MainFrameVariables::ID::RIGHT_TOOLS_BACKGROUND_SUBTRACTION_FILENAME_TXT_CTRL);
+		m_BackgroundSubtractionLoadFileBtn = makeOpenBtn(MainFrameVariables::ID::RIGHT_TOOLS_BACKGROUND_SUBTRACTION_LOAD_FILE_BTN, "Choose the background image file");
+		row->Add(m_BackgroundSubtractionFileNameTxtCtrl.get(), 1, wxALIGN_CENTER_VERTICAL);
+		row->AddSpacer(FromDIP(6));
+		row->Add(m_BackgroundSubtractionLoadFileBtn.get(), 0, wxALIGN_CENTER_VERTICAL);
+		sizerPage->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(6));
 	}
 
-	// Flat Field Correction
+	// Flat-field correction
 	{
-		auto verSizer = new wxStaticBoxSizer(wxVERTICAL, page, "&Flat Field Correction");
-		{
-			m_FlatFieldCorrectionCheckBox = std::make_unique<wxCheckBox>
-				(
-					page,
-					MainFrameVariables::ID::RIGHT_TOOLS_FLAT_FIELD_CORRECTION_CHECKBOX,
-					wxT("Enable")
-				);
+		sizerPage->Add(sectionCaption("Flat-field correction"), 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(16));
 
-			m_FlatFieldCorrectionCheckBox->Disable();
+		m_FlatFieldCorrectionCheckBox = std::make_unique<wxCheckBox>
+			(
+				page,
+				MainFrameVariables::ID::RIGHT_TOOLS_FLAT_FIELD_CORRECTION_CHECKBOX,
+				wxT("Apply flat-field correction")
+			);
+		m_FlatFieldCorrectionCheckBox->SetToolTip("Correct pixel-to-pixel sensitivity using the high- and low-gain flat-field files below");
+		m_FlatFieldCorrectionCheckBox->Disable();
+		sizerPage->Add(m_FlatFieldCorrectionCheckBox.get(), 0, wxLEFT | wxRIGHT | wxTOP, pad);
 
-			verSizer->Add(m_FlatFieldCorrectionCheckBox.get(), 0, wxALIGN_CENTER | wxALL, 5);
+		auto gridSizer = new wxFlexGridSizer(3, FromDIP(wxSize(6, 6)));
+		gridSizer->AddGrowableCol(1);
 
-			auto gridSizer = new wxFlexGridSizer(0, 3, FromDIP(5), FromDIP(5));
-			gridSizer->SetFlexibleDirection(wxHORIZONTAL);
-			gridSizer->AddGrowableCol(1);
+		gridSizer->Add(new wxStaticText(page, wxID_ANY, wxT("High gain")), 0, wxALIGN_CENTER_VERTICAL);
+		m_HiGainFlatFieldFileNameTxtCtrl = makeFileNameCtrl(MainFrameVariables::ID::RIGHT_TOOLS_HI_GAIN_FLAT_FIELD_FILENAME_TXT_CTRL);
+		gridSizer->Add(m_HiGainFlatFieldFileNameTxtCtrl.get(), 1, wxEXPAND | wxALIGN_CENTER_VERTICAL);
+		m_HiGainFlatFieldLoadFileBtn = makeOpenBtn(MainFrameVariables::ID::RIGHT_TOOLS_HI_GAIN_FLAT_FIELD_LOAD_FILE_BTN, "Choose the high-gain flat-field file");
+		gridSizer->Add(m_HiGainFlatFieldLoadFileBtn.get(), 0, wxALIGN_CENTER_VERTICAL);
 
-			// Hi-Gain Flat Field
-			{
-				gridSizer->Add
-				(
-					new wxStaticText
-					(
-						page,
-						wxID_ANY,
-						wxT("Hi-Gain Flat Field:")
-					),
-					0,
-					wxALIGN_CENTER_VERTICAL | wxRIGHT,
-					FromDIP(5)
-				);
+		gridSizer->Add(new wxStaticText(page, wxID_ANY, wxT("Low gain")), 0, wxALIGN_CENTER_VERTICAL);
+		m_LoGainFlatFieldFileNameTxtCtrl = makeFileNameCtrl(MainFrameVariables::ID::RIGHT_TOOLS_LO_GAIN_FLAT_FIELD_FILENAME_TXT_CTRL);
+		gridSizer->Add(m_LoGainFlatFieldFileNameTxtCtrl.get(), 1, wxEXPAND | wxALIGN_CENTER_VERTICAL);
+		m_LoGainFlatFieldLoadFileBtn = makeOpenBtn(MainFrameVariables::ID::RIGHT_TOOLS_LO_GAIN_FLAT_FIELD_LOAD_FILE_BTN, "Choose the low-gain flat-field file");
+		gridSizer->Add(m_LoGainFlatFieldLoadFileBtn.get(), 0, wxALIGN_CENTER_VERTICAL);
 
-				m_HiGainFlatFieldFileNameTxtCtrl = std::make_unique<wxTextCtrl>
-					(
-						page,
-						MainFrameVariables::ID::RIGHT_TOOLS_HI_GAIN_FLAT_FIELD_FILENAME_TXT_CTRL,
-						wxT("No file selected"),
-						wxDefaultPosition,
-						wxDefaultSize,
-						wxTE_READONLY
-					);
-
-				m_HiGainFlatFieldFileNameTxtCtrl->SetForegroundColour(m_IncorrectFilePathColor);
-
-				gridSizer->Add(m_HiGainFlatFieldFileNameTxtCtrl.get(), 1, wxEXPAND | wxALIGN_CENTER_VERTICAL);
-
-				{
-
-					wxBitmap bmp{};
-					{
-						auto bitmap = wxART_FILE_OPEN;
-						auto client = wxART_CLIENT_MATERIAL_ROUND;
-						auto color = m_DefaultWidgetsColor;
-
-						bmp = wxMaterialDesignArtProvider::GetBitmap
-						(
-							bitmap,
-							client,
-							bmpSize,
-							color
-						);
-					}
-
-					m_HiGainFlatFieldLoadFileBtn = std::make_unique<wxBitmapButton>
-						(
-							page,
-							MainFrameVariables::ID::RIGHT_TOOLS_HI_GAIN_FLAT_FIELD_LOAD_FILE_BTN,
-							bmp
-						);
-
-					m_HiGainFlatFieldLoadFileBtn->Disable();
-				}
-
-				gridSizer->Add(m_HiGainFlatFieldLoadFileBtn.get(), 0, wxALIGN_CENTER_VERTICAL | wxALL, 5);
-			}
-
-			// Lo-Gain Flat Field
-			{
-				gridSizer->Add
-				(
-					new wxStaticText
-					(
-						page,
-						wxID_ANY,
-						wxT("Lo-Gain Flat Field:")
-					),
-					0,
-					wxALIGN_CENTER_VERTICAL | wxRIGHT,
-					FromDIP(5)
-				);
-
-				m_LoGainFlatFieldFileNameTxtCtrl = std::make_unique<wxTextCtrl>
-					(
-						page,
-						MainFrameVariables::ID::RIGHT_TOOLS_LO_GAIN_FLAT_FIELD_FILENAME_TXT_CTRL,
-						wxT("No file selected"),
-						wxDefaultPosition,
-						wxDefaultSize,
-						wxTE_READONLY
-					);
-
-				m_LoGainFlatFieldFileNameTxtCtrl->SetForegroundColour(m_IncorrectFilePathColor);
-
-				gridSizer->Add(m_LoGainFlatFieldFileNameTxtCtrl.get(), 1, wxEXPAND | wxALIGN_CENTER_VERTICAL);
-
-				{
-					wxBitmap bmp{};
-					{
-						auto bitmap = wxART_FILE_OPEN;
-						auto client = wxART_CLIENT_MATERIAL_ROUND;
-						auto color = m_DefaultWidgetsColor;
-
-						bmp = wxMaterialDesignArtProvider::GetBitmap
-						(
-							bitmap,
-							client,
-							bmpSize,
-							color
-						);
-					}
-
-					m_LoGainFlatFieldLoadFileBtn = std::make_unique<wxBitmapButton>
-						(
-							page,
-							MainFrameVariables::ID::RIGHT_TOOLS_LO_GAIN_FLAT_FIELD_LOAD_FILE_BTN,
-							bmp
-						);
-
-					m_LoGainFlatFieldLoadFileBtn->Disable();
-				}
-
-				gridSizer->Add(m_LoGainFlatFieldLoadFileBtn.get(), 0, wxALIGN_CENTER_VERTICAL | wxALL, 5);
-			}
-			verSizer->Add(gridSizer, 0, wxEXPAND);
-		}
-
-		sizerPage->Add(verSizer, 0, wxEXPAND);
+		sizerPage->Add(gridSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(6));
 	}
 
-	sizerPage->AddStretchSpacer();
-
+	// Smoothing
 	{
-		auto horSizer = new wxStaticBoxSizer(wxVERTICAL, page, "&Smooth");
+		sizerPage->Add(sectionCaption("Noise reduction"), 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(16));
 
 		m_MedianBlurCheckBox = std::make_unique<wxCheckBox>
 			(
 				page,
 				MainFrameVariables::ID::RIGHT_TOOLS_MEDIAN_BLUR_CHECKBOX,
-				wxT("Enable Median Blur")
+				wxT("Median blur")
 			);
-
+		m_MedianBlurCheckBox->SetToolTip("Smooth captured images with a median filter to suppress hot pixels and noise");
 		m_MedianBlurCheckBox->Disable();
-
-		horSizer->Add(m_MedianBlurCheckBox.get(), 0, wxALIGN_CENTER | wxALL, 5);
-
-		sizerPage->Add(horSizer, 0, wxEXPAND);
+		sizerPage->Add(m_MedianBlurCheckBox.get(), 0, wxALL, pad);
 	}
 
 	page->SetSizer(sizerPage);
@@ -2980,7 +2810,8 @@ auto cMain::CreateSpectroscopyPage(wxWindow* parent) -> wxWindow*
 	wxPanel* page = new wxPanel(parent);
 	wxSizer* sizerPage = new wxBoxSizer(wxVERTICAL);
 
-	wxSize txtCtrlSize = { 90, 22 };
+	const int pad = FromDIP(10);
+	const wxSize txtCtrlSize = FromDIP(wxSize(90, -1));
 
 	m_SpectroscopyTabControls->enableCheckBox = std::make_unique<wxCheckBox>
 		(
@@ -2990,9 +2821,10 @@ auto cMain::CreateSpectroscopyPage(wxWindow* parent) -> wxWindow*
 		);
 
 	m_SpectroscopyTabControls->enableCheckBox->SetValue(m_Config ? m_Config->spectroscopy_enabled : false);
-	sizerPage->Add(m_SpectroscopyTabControls->enableCheckBox.get(), 0, wxCENTER | wxALL, 5);
+	m_SpectroscopyTabControls->enableCheckBox->SetToolTip(wxT("Capture many short exposures, detect single-photon events and accumulate them into a histogram"));
+	sizerPage->Add(m_SpectroscopyTabControls->enableCheckBox.get(), 0, wxLEFT | wxRIGHT | wxTOP, pad);
 
-	auto gridSizer = new wxFlexGridSizer(2, 5, 5);
+	auto gridSizer = new wxFlexGridSizer(2, FromDIP(wxSize(12, 6)));
 	gridSizer->AddGrowableCol(1, 1);
 
 	auto addDoubleText = [&](const wxString& label, std::unique_ptr<wxTextCtrl>& ctrl, int id, double value, const wxString& tooltip, const int precision)
@@ -3016,7 +2848,7 @@ auto cMain::CreateSpectroscopyPage(wxWindow* parent) -> wxWindow*
 				);
 
 			ctrl->SetToolTip(tooltip);
-			gridSizer->Add(ctrl.get(), 0, wxALIGN_CENTER_VERTICAL);
+			gridSizer->Add(ctrl.get(), 0, wxEXPAND | wxALIGN_CENTER_VERTICAL);
 		};
 
 	auto addIntText = [&](const wxString& label, std::unique_ptr<wxTextCtrl>& ctrl, int id, int value, int minValue, int maxValue, const wxString& tooltip)
@@ -3039,12 +2871,12 @@ auto cMain::CreateSpectroscopyPage(wxWindow* parent) -> wxWindow*
 				);
 
 			ctrl->SetToolTip(tooltip);
-			gridSizer->Add(ctrl.get(), 0, wxALIGN_CENTER_VERTICAL);
+			gridSizer->Add(ctrl.get(), 0, wxEXPAND | wxALIGN_CENTER_VERTICAL);
 		};
 
 	addDoubleText
 	(
-		wxT("Small exposure [ms]:"),
+		wxT("Short exposure [ms]"),
 		m_SpectroscopyTabControls->smallExposureMsTxtCtrl,
 		MainFrameVariables::ID::RIGHT_CAM_SPECTROSCOPY_SMALL_EXPOSURE_MS_TXT_CTRL,
 		m_Config ? static_cast<double>(m_Config->default_exposure_ms) : 100.0,
@@ -3054,7 +2886,7 @@ auto cMain::CreateSpectroscopyPage(wxWindow* parent) -> wxWindow*
 
 	addIntText
 	(
-		wxT("Cycle count:"),
+		wxT("Number of frames"),
 		m_SpectroscopyTabControls->cycleCountTxtCtrl,
 		MainFrameVariables::ID::RIGHT_CAM_SPECTROSCOPY_CYCLE_COUNT_TXT_CTRL,
 		m_Config ? m_Config->spectroscopy_cycle_count : 200,
@@ -3065,7 +2897,7 @@ auto cMain::CreateSpectroscopyPage(wxWindow* parent) -> wxWindow*
 
 	addIntText
 	(
-		wxT("Event threshold [ADU]:"),
+		wxT("Event threshold [ADU]"),
 		m_SpectroscopyTabControls->thresholdTxtCtrl,
 		MainFrameVariables::ID::RIGHT_CAM_SPECTROSCOPY_THRESHOLD_TXT_CTRL,
 		m_Config ? m_Config->spectroscopy_threshold : 500,
@@ -3076,7 +2908,7 @@ auto cMain::CreateSpectroscopyPage(wxWindow* parent) -> wxWindow*
 
 	addIntText
 	(
-		wxT("Charge-summarizing radius [px]:"),
+		wxT("Charge-sharing radius [px]"),
 		m_SpectroscopyTabControls->neighborRadiusTxtCtrl,
 		MainFrameVariables::ID::RIGHT_CAM_SPECTROSCOPY_NEIGHBOR_RADIUS_TXT_CTRL,
 		m_Config ? m_Config->spectroscopy_neighbor_radius_px : 1,
@@ -3085,7 +2917,7 @@ auto cMain::CreateSpectroscopyPage(wxWindow* parent) -> wxWindow*
 		wxT("Neighbourhood radius used to combine pixels belonging to one split photon event. Press Enter to apply.")
 	);
 
-	gridSizer->Add(new wxStaticText(page, wxID_ANY, wxT("Output format:")), 0, wxALIGN_CENTER_VERTICAL);
+	gridSizer->Add(new wxStaticText(page, wxID_ANY, wxT("Export format")), 0, wxALIGN_CENTER_VERTICAL);
 
 	m_SpectroscopyTabControls->outputFormatChoice = std::make_unique<wxChoice>
 		(
@@ -3100,111 +2932,9 @@ auto cMain::CreateSpectroscopyPage(wxWindow* parent) -> wxWindow*
 	m_SpectroscopyTabControls->outputFormatChoice->SetSelection(0);
 	m_SpectroscopyTabControls->outputFormatChoice->SetToolTip(wxT("Accumulated spectroscopy histogram output format."));
 
-	gridSizer->Add(m_SpectroscopyTabControls->outputFormatChoice.get(), 0, wxALIGN_CENTER_VERTICAL);
+	gridSizer->Add(m_SpectroscopyTabControls->outputFormatChoice.get(), 0, wxEXPAND | wxALIGN_CENTER_VERTICAL);
 
-	sizerPage->Add(gridSizer, 0, wxCENTER | wxALL, 5);
-
-	wxBitmap bmp{};
-	{
-		const wxSize iconSize{ 20, 20 };
-		const int gapPx = 4;
-
-		const auto client = wxART_CLIENT_MATERIAL_ROUND;
-		const auto refreshColor = m_DefaultWidgetsColor;
-		const auto histogramColor = wxColour(60, 220, 110);
-
-		const wxBitmap refreshBmp = wxMaterialDesignArtProvider::GetBitmap
-		(
-			wxART_REFRESH,
-			client,
-			iconSize,
-			refreshColor
-		);
-
-		const wxBitmap histogramBmp = wxMaterialDesignArtProvider::GetBitmap
-		(
-			wxART_BAR_CHART,
-			client,
-			iconSize,
-			histogramColor
-		);
-
-		if (refreshBmp.IsOk() && histogramBmp.IsOk())
-		{
-			const int bmpWidth = refreshBmp.GetWidth() + gapPx + histogramBmp.GetWidth();
-			const int bmpHeight = std::max(refreshBmp.GetHeight(), histogramBmp.GetHeight());
-
-			wxImage image(bmpWidth, bmpHeight, true);
-			image.InitAlpha();
-
-			unsigned char* alpha = image.GetAlpha();
-
-			if (alpha)
-				std::fill(alpha, alpha + static_cast<size_t>(bmpWidth * bmpHeight), 0);
-
-			bmp = wxBitmap(image);
-
-			wxMemoryDC dc;
-			dc.SelectObject(bmp);
-
-			const int refreshX = 0;
-			const int refreshY = (bmpHeight - refreshBmp.GetHeight()) / 2;
-
-			const int histogramX = refreshBmp.GetWidth() + gapPx;
-			const int histogramY = (bmpHeight - histogramBmp.GetHeight()) / 2;
-
-			dc.DrawBitmap(refreshBmp, refreshX, refreshY, true);
-			dc.DrawBitmap(histogramBmp, histogramX, histogramY, true);
-
-			dc.SelectObject(wxNullBitmap);
-		}
-	}
-
-	auto buttonSizer = new wxBoxSizer(wxHORIZONTAL);
-
-	m_SpectroscopyTabControls->resetBtn = std::make_unique<wxBitmapButton>
-		(
-			page,
-			MainFrameVariables::ID::RIGHT_CAM_SPECTROSCOPY_RESET_BTN,
-			bmp
-		);
-
-	m_SpectroscopyTabControls->resetBtn->SetToolTip("Reset accumulated histogram and event count to zero");
-
-	buttonSizer->Add(m_SpectroscopyTabControls->resetBtn.get(), 0, wxRIGHT, 5);
-
-	buttonSizer->AddStretchSpacer();
-
-	{
-		const wxSize iconSize{ 20, 20 };
-
-		const auto bitmap = wxART_DOWNLOAD_FOR_OFFLINE;
-		const auto client = wxART_CLIENT_MATERIAL_ROUND;
-		const auto color = m_DefaultWidgetsColor;
-
-		bmp = wxMaterialDesignArtProvider::GetBitmap
-		(
-			bitmap,
-			client,
-			iconSize,
-			color
-		);
-	}
-
-	m_SpectroscopyTabControls->exportBtn = std::make_unique<wxBitmapButton>
-		(
-			page,
-			MainFrameVariables::ID::RIGHT_CAM_SPECTROSCOPY_EXPORT_BTN,
-			bmp
-		);
-
-	m_SpectroscopyTabControls->exportBtn->SetToolTip(wxT("Export the currently displayed spectroscopy histogram range as CSV or TXT."));
-
-	buttonSizer->Add(m_SpectroscopyTabControls->exportBtn.get(), 0, wxLEFT, 5);
-
-	sizerPage->AddStretchSpacer();
-
-	sizerPage->Add(buttonSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 5);
+	sizerPage->Add(gridSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, pad);
 
 	m_SpectroscopyTabControls->statusText = std::make_unique<wxStaticText>
 		(
@@ -3212,8 +2942,59 @@ auto cMain::CreateSpectroscopyPage(wxWindow* parent) -> wxWindow*
 			wxID_ANY,
 			wxT("Frames: 0, events: 0")
 		);
+	m_SpectroscopyTabControls->statusText->SetToolTip(wxT("Frames and photon events accumulated since the last reset"));
 
-	sizerPage->Add(m_SpectroscopyTabControls->statusText.get(), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 5);
+	sizerPage->Add(m_SpectroscopyTabControls->statusText.get(), 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, pad);
+
+	sizerPage->AddStretchSpacer();
+
+	/* Action buttons: Reset | Export */
+	{
+		sizerPage->Add(new wxStaticLine(page), 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, pad);
+
+		auto buttonSizer = new wxBoxSizer(wxHORIZONTAL);
+		const wxSize btnMinSize = FromDIP(wxSize(-1, 32));
+
+		m_SpectroscopyTabControls->resetBtn = std::make_unique<wxButton>
+			(
+				page,
+				MainFrameVariables::ID::RIGHT_CAM_SPECTROSCOPY_RESET_BTN,
+				wxT("Reset histogram")
+			);
+		m_SpectroscopyTabControls->resetBtn->SetBitmap(wxMaterialDesignArtProvider::GetBitmap
+		(
+			wxART_REFRESH,
+			wxART_CLIENT_MATERIAL_ROUND,
+			wxSize(20, 20),
+			m_DefaultWidgetsColor
+		));
+		m_SpectroscopyTabControls->resetBtn->SetBitmapMargins(FromDIP(6), 0);
+		m_SpectroscopyTabControls->resetBtn->SetMinSize(btnMinSize);
+		m_SpectroscopyTabControls->resetBtn->SetToolTip("Reset the accumulated histogram and event count to zero");
+
+		buttonSizer->Add(m_SpectroscopyTabControls->resetBtn.get(), 1, wxEXPAND | wxRIGHT, FromDIP(8));
+
+		m_SpectroscopyTabControls->exportBtn = std::make_unique<wxButton>
+			(
+				page,
+				MainFrameVariables::ID::RIGHT_CAM_SPECTROSCOPY_EXPORT_BTN,
+				wxT("Export...")
+			);
+		m_SpectroscopyTabControls->exportBtn->SetBitmap(wxMaterialDesignArtProvider::GetBitmap
+		(
+			wxART_DOWNLOAD_FOR_OFFLINE,
+			wxART_CLIENT_MATERIAL_ROUND,
+			wxSize(20, 20),
+			m_DefaultWidgetsColor
+		));
+		m_SpectroscopyTabControls->exportBtn->SetBitmapMargins(FromDIP(6), 0);
+		m_SpectroscopyTabControls->exportBtn->SetMinSize(btnMinSize);
+		m_SpectroscopyTabControls->exportBtn->SetToolTip(wxT("Export the currently displayed histogram range in the chosen format"));
+
+		buttonSizer->Add(m_SpectroscopyTabControls->exportBtn.get(), 1, wxEXPAND);
+
+		sizerPage->Add(buttonSizer, 0, wxEXPAND | wxALL, pad);
+	}
 
 	UpdateSpectroscopySettingsFromControls();
 	UpdateSpectroscopyStatus();
@@ -3375,187 +3156,71 @@ auto cMain::CreateAnnulusPage(wxWindow* parent) -> wxWindow*
 
 	wxPanel* page = new wxPanel(parent);
 	wxSizer* sizerPage = new wxBoxSizer(wxVERTICAL);
-	
-	auto gridSizerCenter = new wxGridSizer(2); 
-	gridSizerCenter->SetVGap(5);
 
-	wxSize txtCtrlSize = { 64, 20 };
+	const int pad = FromDIP(10);
+	const wxSize txtCtrlSize = FromDIP(wxSize(64, -1));
 
-	// Center X
+	/* Selected annulus: Centre X / Y and radii R1 / R2 */
 	{
-		gridSizerCenter->Add
-		(
-			new wxStaticText
-			(
-				page, 
-				wxID_ANY, 
-				wxT("X [px]:")
-			), 
-			0, 
-			wxALIGN_CENTER
-		);
+		auto caption = new wxStaticText(page, wxID_ANY, "Selected annulus");
+		caption->SetFont(caption->GetFont().Bold());
+		sizerPage->Add(caption, 0, wxLEFT | wxRIGHT | wxTOP, pad);
 
-		wxIntegerValidator<int>	val(NULL);
-		val.SetMin(1);
-		val.SetMax(1'000'000);
+		auto form = new wxFlexGridSizer(5, FromDIP(wxSize(6, 6)));
 
-		m_ToolsControls->annulusCenterXTxtCtrl = std::make_unique<wxTextCtrl>
-			(
-				page, 
-				MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_CENTER_X_TXT_CTRL, 
-#ifdef _DEBUG
-				wxT("0"), 
-#else
-				wxT("0"), 
-#endif // _DEBUG
-				wxDefaultPosition, 
-				txtCtrlSize, 
-				wxTE_CENTRE | wxTE_PROCESS_ENTER, 
-				val
-			);
-		
-		m_ToolsControls->annulusCenterXTxtCtrl->SetToolTip("Set desired horizontal position for annulus in [px] and press Enter");
-		m_ToolsControls->annulusCenterXTxtCtrl->Disable();
+		auto addLabel = [&](const wxString& text, int flags = 0)
+			{
+				form->Add(new wxStaticText(page, wxID_ANY, text), 0, wxALIGN_CENTER_VERTICAL | flags, FromDIP(6));
+			};
 
-		gridSizerCenter->Add(m_ToolsControls->annulusCenterXTxtCtrl.get(), 0, wxALIGN_CENTER);
+		auto makeIntCtrl = [&](int id, const wxString& tooltip)
+			{
+				wxIntegerValidator<int>	val(NULL);
+				val.SetMin(1);
+				val.SetMax(1'000'000);
+
+				auto ctrl = std::make_unique<wxTextCtrl>(page, id, wxT("0"), wxDefaultPosition, txtCtrlSize, wxTE_CENTRE | wxTE_PROCESS_ENTER, val);
+				ctrl->SetToolTip(tooltip);
+				ctrl->Disable();
+				return ctrl;
+			};
+
+		auto makeRadiusCtrl = [&](int id, const wxString& tooltip)
+			{
+				wxFloatingPointValidator<double> val(NULL);
+				val.SetMin(0.5);
+				val.SetMax(1'000'000);
+				val.SetPrecision(1);
+
+				auto ctrl = std::make_unique<wxTextCtrl>(page, id, wxT("1"), wxDefaultPosition, txtCtrlSize, wxTE_CENTRE | wxTE_PROCESS_ENTER, val);
+				ctrl->SetToolTip(tooltip);
+				ctrl->Disable();
+				return ctrl;
+			};
+
+		m_ToolsControls->annulusCenterXTxtCtrl = makeIntCtrl(MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_CENTER_X_TXT_CTRL,
+			"Horizontal centre of the selected annulus [px], counted from 1.\nCtrl+click on the image to place it there.");
+		m_ToolsControls->annulusCenterYTxtCtrl = makeIntCtrl(MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_CENTER_Y_TXT_CTRL,
+			"Vertical centre of the selected annulus [px], counted from 1.\nCtrl+click on the image to place it there.");
+		m_ToolsControls->annulusR1TxtCtrl = makeRadiusCtrl(MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_R1_TXT_CTRL,
+			"Inner radius R1 [px]. Press Enter to apply.");
+		m_ToolsControls->annulusR2TxtCtrl = makeRadiusCtrl(MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_R2_TXT_CTRL,
+			"Outer radius R2 [px]. Press Enter to apply.");
+
+		addLabel("Centre [px]", wxRIGHT);
+		addLabel("X");
+		form->Add(m_ToolsControls->annulusCenterXTxtCtrl.get(), 0, wxALIGN_CENTER_VERTICAL);
+		addLabel("Y", wxLEFT);
+		form->Add(m_ToolsControls->annulusCenterYTxtCtrl.get(), 0, wxALIGN_CENTER_VERTICAL);
+
+		addLabel("Radius [px]", wxRIGHT);
+		addLabel("R1");
+		form->Add(m_ToolsControls->annulusR1TxtCtrl.get(), 0, wxALIGN_CENTER_VERTICAL);
+		addLabel("R2", wxLEFT);
+		form->Add(m_ToolsControls->annulusR2TxtCtrl.get(), 0, wxALIGN_CENTER_VERTICAL);
+
+		sizerPage->Add(form, 0, wxLEFT | wxRIGHT | wxTOP, pad);
 	}
-
-	// Center Y
-	{
-		gridSizerCenter->Add
-		(
-			new wxStaticText
-			(
-				page, 
-				wxID_ANY, 
-				wxT("Y [px]:")
-			), 
-			0, 
-			wxALIGN_CENTER
-		);
-
-		wxIntegerValidator<int>	val(NULL);
-		val.SetMin(1);
-		val.SetMax(1'000'000);
-
-		m_ToolsControls->annulusCenterYTxtCtrl = std::make_unique<wxTextCtrl>
-			(
-				page, 
-				MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_CENTER_Y_TXT_CTRL, 
-#ifdef _DEBUG
-				wxT("0"), 
-#else
-				wxT("0"), 
-#endif // _DEBUG
-				wxDefaultPosition, 
-				txtCtrlSize, 
-				wxTE_CENTRE | wxTE_PROCESS_ENTER, 
-				val
-			);
-		
-		m_ToolsControls->annulusCenterYTxtCtrl->SetToolTip("Set desired vertical position for annulus in [px] and press Enter");
-		m_ToolsControls->annulusCenterYTxtCtrl->Disable();
-
-		gridSizerCenter->Add(m_ToolsControls->annulusCenterYTxtCtrl.get(), 0, wxALIGN_CENTER);
-	}
-
-	const auto centerStaticBox = new wxStaticBoxSizer(wxHORIZONTAL, page, "&Center");
-	centerStaticBox->Add(gridSizerCenter, 0, wxEXPAND | wxALL, 5);
-
-	auto horizontalBoxSizer = new wxBoxSizer(wxHORIZONTAL);
-	horizontalBoxSizer->Add(centerStaticBox, 0, wxALL, 5);
-
-	sizerPage->Add(horizontalBoxSizer, 0, wxALL, 5);
-
-	auto gridSizerAnnulus = new wxGridSizer(2); 
-	gridSizerAnnulus->SetVGap(5);
-
-	// R1
-	{
-		gridSizerAnnulus->Add
-		(
-			new wxStaticText
-			(
-				page, 
-				wxID_ANY, 
-				wxT("R1 [px]:")
-			), 
-			0, 
-			wxALIGN_CENTER
-		);
-
-		wxFloatingPointValidator<double> val(NULL);
-		val.SetMin(0.5);
-		val.SetMax(1'000'000);
-
-		val.SetPrecision(1);
-
-		m_ToolsControls->annulusR1TxtCtrl = std::make_unique<wxTextCtrl>
-			(
-				page, 
-				MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_R1_TXT_CTRL, 
-#ifdef _DEBUG
-				wxT("1"), 
-#else
-				wxT("1"), 
-#endif // _DEBUG
-				wxDefaultPosition, 
-				txtCtrlSize, 
-				wxTE_CENTRE | wxTE_PROCESS_ENTER, 
-				val
-			);
-		
-		m_ToolsControls->annulusR1TxtCtrl->SetToolTip("Set desired radius for the smaller circle R1 for annulus in [px] and press Enter");
-		m_ToolsControls->annulusR1TxtCtrl->Disable();
-
-		gridSizerAnnulus->Add(m_ToolsControls->annulusR1TxtCtrl.get(), 0, wxALIGN_CENTER);
-	}
-
-	// Center Y
-	{
-		gridSizerAnnulus->Add
-		(
-			new wxStaticText
-			(
-				page, 
-				wxID_ANY, 
-				wxT("R2 [px]:")
-			), 
-			0, 
-			wxALIGN_CENTER
-		);
-
-		wxFloatingPointValidator<double> val(NULL);
-		val.SetMin(0.5);
-		val.SetMax(1'000'000);
-
-		val.SetPrecision(1);
-
-		m_ToolsControls->annulusR2TxtCtrl = std::make_unique<wxTextCtrl>
-			(
-				page, 
-				MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_R2_TXT_CTRL, 
-#ifdef _DEBUG
-				wxT("1.0"), 
-#else
-				wxT("1"), 
-#endif // _DEBUG
-				wxDefaultPosition, 
-				txtCtrlSize, 
-				wxTE_CENTRE | wxTE_PROCESS_ENTER, 
-				val
-			);
-		
-		m_ToolsControls->annulusR2TxtCtrl->SetToolTip("Set desired radius for the bigger circle R2 for annulus in [px] and press Enter");
-		m_ToolsControls->annulusR2TxtCtrl->Disable();
-
-		gridSizerAnnulus->Add(m_ToolsControls->annulusR2TxtCtrl.get(), 0, wxALIGN_CENTER);
-	}
-
-	const auto annulusStaticBox = new wxStaticBoxSizer(wxHORIZONTAL, page, "&Annulus");
-	annulusStaticBox->Add(gridSizerAnnulus, 0, wxEXPAND | wxALL, 5);
-
-	horizontalBoxSizer->Add(annulusStaticBox, 0, wxALL, 5);
 
 	// Annulus List Control
 	{
@@ -3565,8 +3230,11 @@ auto cMain::CreateAnnulusPage(wxWindow* parent) -> wxWindow*
 				MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_LIST_CTRL,
 				wxDefaultPosition,
 				wxDefaultSize,
-				wxLC_REPORT
+				wxLC_REPORT | wxLC_SINGLE_SEL
 			);
+
+		m_ToolsControls->annulusListCtrl->SetMinSize(FromDIP(wxSize(-1, 110)));
+		m_ToolsControls->annulusListCtrl->SetToolTip("Click a row to select an annulus and edit it above.\n\"Sum\" is the total intensity inside the ring.");
 
 		m_ToolsControls->annulusListCtrl->Bind
 		(
@@ -3575,52 +3243,18 @@ auto cMain::CreateAnnulusPage(wxWindow* parent) -> wxWindow*
 			this
 		);
 
-		//m_ToolsControls->annulusListCtrl->Disable();
-
+		const wxString headers[] = { "#", "X [px]", "Y [px]", "R1 [px]", "R2 [px]", "Sum" };
 		auto id = 0;
-
-		// #
-		wxListItem columns;
-		columns.SetId(id);
-		columns.SetText(_("#"));
-		m_ToolsControls->annulusListCtrl->InsertColumn(id, columns);
-		++id;
-
-		// Center X
-		columns.SetId(id);
-		columns.SetText(_("X [px]"));
-		m_ToolsControls->annulusListCtrl->InsertColumn(id, columns);
-		++id;
-
-		// Center Y
-		columns.SetId(id);
-		columns.SetText(_("Y [px]"));
-		m_ToolsControls->annulusListCtrl->InsertColumn(id, columns);
-		++id;
-
-		// R1
-		columns.SetId(id);
-		columns.SetText(_("R1 [px]"));
-		m_ToolsControls->annulusListCtrl->InsertColumn(id, columns);
-		++id;
-
-		// R2
-		columns.SetId(id);
-		columns.SetText(_("R2 [px]"));
-		m_ToolsControls->annulusListCtrl->InsertColumn(id, columns);
-		++id;
-
-		// Annulus
-		columns.SetId(id);
-		columns.SetText(_("Annulus"));
-		m_ToolsControls->annulusListCtrl->InsertColumn(id, columns);
-		++id;
+		for (const auto& header : headers)
+		{
+			m_ToolsControls->annulusListCtrl->InsertColumn(id, header);
+			++id;
+		}
 
 		// Set desired width of the columns
-		{
-			for (auto i{0}; i < id - 1; ++i)
-				m_ToolsControls->annulusListCtrl->SetColumnWidth(i, wxLIST_AUTOSIZE_USEHEADER);
-		}
+		for (auto i{0}; i < id - 1; ++i)
+			m_ToolsControls->annulusListCtrl->SetColumnWidth(i, wxLIST_AUTOSIZE_USEHEADER);
+		m_ToolsControls->annulusListCtrl->SetColumnWidth(id - 1, FromDIP(80));
 
 		// Insert FAKE items
 #ifdef FAKE
@@ -3639,71 +3273,56 @@ auto cMain::CreateAnnulusPage(wxWindow* parent) -> wxWindow*
 		m_ToolsControls->annulusListCtrl->SetItem(index, 3, "52");
 		m_ToolsControls->annulusListCtrl->SetItem(index, 4, "108");
 		m_ToolsControls->annulusListCtrl->SetItem(index, 5, "12031230");
-
-#endif // _DEBUG
-
+#endif // FAKE
 	}
 
-	sizerPage->Add(m_ToolsControls->annulusListCtrl.get(), 0, wxEXPAND | wxALL, 5);
+	sizerPage->Add(m_ToolsControls->annulusListCtrl.get(), 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, pad);
 
-	auto size = wxSize(32, 32);
-	// Add and Remove buttons
-	// Remove button
+	/* Add / Remove buttons */
 	{
-		wxBitmap removeBitmap{};
-		{
-			auto bitmap = wxART_REMOVE_CIRCLE;
-			auto client = wxART_CLIENT_MATERIAL_FILLED;
-			auto color = wxColour(255, 0, 128);
-			removeBitmap = wxMaterialDesignArtProvider::GetBitmap
-			(
-				bitmap,
-				client,
-				size,
-				color
-			);
-		}
+		const wxSize btnMinSize = FromDIP(wxSize(-1, 32));
 
-		m_ToolsControls->removeAnnulusFromListBtn = std::make_unique<wxBitmapButton>
-			(
-				page,
-				MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_REMOVE_FROM_LIST_BTN,
-				removeBitmap
-			);
-
-		m_ToolsControls->removeAnnulusFromListBtn->Disable();
-	}
-
-	// Add button
-	{
-		wxBitmap addBitmap{};
-		{
-			auto bitmap = wxART_ADD_CIRCLE;
-			auto client = wxART_CLIENT_MATERIAL_FILLED;
-			auto color = wxColour(0, 255, 128);
-			addBitmap = wxMaterialDesignArtProvider::GetBitmap
-			(
-				bitmap,
-				client,
-				size,
-				color
-			);
-		}
-
-		m_ToolsControls->addAnnulusToListBtn = std::make_unique<wxBitmapButton>
+		m_ToolsControls->addAnnulusToListBtn = std::make_unique<wxButton>
 			(
 				page,
 				MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_ADD_TO_LIST_BTN,
-				addBitmap
+				wxT("Add annulus")
 			);
+		m_ToolsControls->addAnnulusToListBtn->SetBitmap(wxMaterialDesignArtProvider::GetBitmap
+		(
+			wxART_ADD_CIRCLE,
+			wxART_CLIENT_MATERIAL_FILLED,
+			wxSize(20, 20),
+			wxColour(0, 200, 100)
+		));
+		m_ToolsControls->addAnnulusToListBtn->SetBitmapMargins(FromDIP(6), 0);
+		m_ToolsControls->addAnnulusToListBtn->SetMinSize(btnMinSize);
+		m_ToolsControls->addAnnulusToListBtn->SetToolTip("Add a new annulus to the current image");
+
+		m_ToolsControls->removeAnnulusFromListBtn = std::make_unique<wxButton>
+			(
+				page,
+				MainFrameVariables::ID::RIGHT_TOOLS_ANNULUS_REMOVE_FROM_LIST_BTN,
+				wxT("Remove")
+			);
+		m_ToolsControls->removeAnnulusFromListBtn->SetBitmap(wxMaterialDesignArtProvider::GetBitmap
+		(
+			wxART_REMOVE_CIRCLE,
+			wxART_CLIENT_MATERIAL_FILLED,
+			wxSize(20, 20),
+			wxColour(230, 0, 110)
+		));
+		m_ToolsControls->removeAnnulusFromListBtn->SetBitmapMargins(FromDIP(6), 0);
+		m_ToolsControls->removeAnnulusFromListBtn->SetMinSize(btnMinSize);
+		m_ToolsControls->removeAnnulusFromListBtn->SetToolTip("Remove the selected annulus");
+		m_ToolsControls->removeAnnulusFromListBtn->Disable();
+
+		auto buttons = new wxBoxSizer(wxHORIZONTAL);
+		buttons->Add(m_ToolsControls->addAnnulusToListBtn.get(), 1, wxEXPAND | wxRIGHT, FromDIP(8));
+		buttons->Add(m_ToolsControls->removeAnnulusFromListBtn.get(), 1, wxEXPAND);
+
+		sizerPage->Add(buttons, 0, wxEXPAND | wxALL, pad);
 	}
-
-	auto horizontalSizerButtons = new wxBoxSizer(wxHORIZONTAL);
-	horizontalSizerButtons->Add(m_ToolsControls->removeAnnulusFromListBtn.get(), 0, wxALL, 2);
-	horizontalSizerButtons->AddStretchSpacer();
-	horizontalSizerButtons->Add(m_ToolsControls->addAnnulusToListBtn.get(), 0, wxALL, 2);
-
-	sizerPage->Add(horizontalSizerButtons, 0, wxEXPAND | wxALL, 5);
 
 	page->SetSizer(sizerPage);
 	return page;
@@ -3714,24 +3333,15 @@ auto cMain::CreateCrosshairPage(wxWindow* parent) -> wxWindow*
 	wxPanel* page = new wxPanel(parent);
 	wxSizer* sizerPage = new wxBoxSizer(wxVERTICAL);
 
-	wxSize txtCtrlSize = { 64, 20 };
+	const int pad = FromDIP(10);
 
-	auto gridSizer = new wxGridSizer(2); 
-	gridSizer->SetVGap(5);
+	auto form = new wxFlexGridSizer(2, FromDIP(wxSize(12, 6)));
 
 	// Averaging Width
 	{
-		gridSizer->Add
-		(
-			new wxStaticText
-			(
-				page,
-				wxID_ANY,
-				wxT("Averaging Width [px]:")
-			),
-			0,
-			wxALIGN_CENTER
-		);
+		auto label = new wxStaticText(page, wxID_ANY, wxT("Averaging width [px]"));
+		label->SetToolTip("Number of rows/columns averaged into the crosshair profiles");
+		form->Add(label, 0, wxALIGN_CENTER_VERTICAL);
 
 		wxIntegerValidator<int> val(NULL);
 		val.SetMin(0);
@@ -3741,24 +3351,19 @@ auto cMain::CreateCrosshairPage(wxWindow* parent) -> wxWindow*
 			(
 				page,
 				MainFrameVariables::ID::RIGHT_TOOLS_CROSSHAIR_AVERAGING_WIDTH_TXT_CTRL,
-#ifdef _DEBUG
 				CameraPreviewVariables::CreateStringWithPrecision(1),
-#else
-				CameraPreviewVariables::CreateStringWithPrecision(1),
-#endif // _DEBUG
 				wxDefaultPosition,
-				txtCtrlSize,
+				FromDIP(wxSize(64, -1)),
 				wxTE_CENTRE | wxTE_PROCESS_ENTER,
 				val
 			);
 
-		m_ToolsControls->crosshairAveragingWidthTxtCtrl->SetToolTip("Set desired averaging width in [px] and press Enter");
-		//m_ToolsControls->crosshairAveragingWidthTxtCtrl->Disable();
+		m_ToolsControls->crosshairAveragingWidthTxtCtrl->SetToolTip("Number of rows/columns around the crosshair averaged into the profiles.\nPress Enter to apply.");
 
-		gridSizer->Add(m_ToolsControls->crosshairAveragingWidthTxtCtrl.get(), 0, wxALIGN_CENTER);
+		form->Add(m_ToolsControls->crosshairAveragingWidthTxtCtrl.get(), 0, wxALIGN_CENTER_VERTICAL);
 	}
 
-	sizerPage->Add(gridSizer, 0, wxEXPAND | wxALL, 5);
+	sizerPage->Add(form, 0, wxLEFT | wxRIGHT | wxTOP, pad);
 
 	// Adaptive Scaling
 	{
@@ -3766,11 +3371,18 @@ auto cMain::CreateCrosshairPage(wxWindow* parent) -> wxWindow*
 			(
 				page,
 				MainFrameVariables::ID::RIGHT_TOOLS_CROSSHAIR_ADAPTIVE_SCALING_CHECKBOX,
-				wxT("Adaptive Scaling")
+				wxT("Scale profiles to the data range")
 			);
+		m_ToolsControls->crosshairAdaptiveScalingCheckBox->SetToolTip("When checked, the profile graphs stretch between the minimum and maximum of the data.\nWhen unchecked, they use the full range of the camera's bit depth.");
 	}
 
-	sizerPage->Add(m_ToolsControls->crosshairAdaptiveScalingCheckBox.get(), 0, wxCENTRE | wxALL, 5);
+	sizerPage->Add(m_ToolsControls->crosshairAdaptiveScalingCheckBox.get(), 0, wxLEFT | wxRIGHT | wxTOP, pad);
+
+	{
+		auto hint = new wxStaticText(page, wxID_ANY, "Tip: drag the crosshair on the preview to move it.");
+		hint->SetForegroundColour(wxColour(150, 150, 155));
+		sizerPage->Add(hint, 0, wxALL, pad);
+	}
 
 	page->SetSizer(sizerPage);
 	return page;
@@ -8050,7 +7662,7 @@ auto cMain::OnAnnulusListLeftDown(wxMouseEvent& evt) -> void
 
 	if (index == wxNOT_FOUND)
 	{
-		// Click is on empty space — ignore it
+		// Click is on empty space - ignore it
 		return; // Don't call event.Skip()
 	}
 
@@ -9402,8 +9014,8 @@ auto cMain::ApplyFFCOnData
 			const int black = static_cast<int>(inBlackData[i]);
 			const int white = static_cast<int>(inWhiteData[i]);
 
-			const int denom = white - black;      // flat − dark
-			const int num = raw - black;       // signal − dark
+			const int denom = white - black;      // flat - dark
+			const int num = raw - black;       // signal - dark
 
 			if (denom <= 0 || num <= 0) {
 				inRawData[i] = 0;
@@ -9865,7 +9477,7 @@ void cMain::OnTemperatureUpdate(wxThreadEvent& evt)
 		}
 		else
 		{
-			// still cooling – optional UI pulse/update text here
+			// still cooling - optional UI pulse/update text here
 			 SetStatusText(wxString::Format("Cooling: %.1f -> %.1f [degC]", td.temperature_degC, m_TargetSensorTempDegC));
 		}
 	}
@@ -9958,7 +9570,7 @@ auto cMain::OnSensorTemperatureChanged(wxCommandEvent& evt) -> void
 	//m_CameraTabControls->EnableAllControls(); // keep Live toggle if you want
 
 	// If you have a status bar/progress text:
-	SetStatusText(wxString::Format("Cooling to %.1f °C…", desiredDegC));
+	SetStatusText(wxString::Format("Cooling to %.1f degC...", desiredDegC));
 
 	m_Config->default_cooled_sensor_temperature_degC = m_TargetSensorTempDegC;
 	RewriteInitializationFile();
@@ -10021,7 +9633,7 @@ auto cMain::OnCentricalModeROICheckBox(wxCommandEvent& evt) -> void
 
 	m_CameraROIToolsControls->EnableStartPositionControls(!isCentricalModeOn);
 
-	wxCommandEvent event(wxEVT_TEXT, MainFrameVariables::ID::RIGHT_CAM_ROI_WIDTH_TXT_CTRL);
+	wxCommandEvent event(wxEVT_TEXT_ENTER, MainFrameVariables::ID::RIGHT_CAM_ROI_WIDTH_TXT_CTRL);
 	ProcessEvent(event);
 }
 
@@ -10128,14 +9740,18 @@ auto cMain::OnRefreshROISettingsBtn(wxCommandEvent& evt) -> void
 	if (!m_CameraControl || !m_CameraControl->IsConnected()) return;
 
 	auto start_px = CameraPreviewVariables::CreateStringWithPrecision(1, 0);
-	m_CameraROIToolsControls->startX_px->SetValue(start_px);
-	m_CameraROIToolsControls->startY_px->SetValue(start_px);
+	m_CameraROIToolsControls->startX_px->ChangeValue(start_px);
+	m_CameraROIToolsControls->startY_px->ChangeValue(start_px);
 
 	auto width_px = CameraPreviewVariables::CreateStringWithPrecision((int)m_CameraControl->GetWidth(), 0);
-	m_CameraROIToolsControls->width_px->SetValue(width_px);
+	m_CameraROIToolsControls->width_px->ChangeValue(width_px);
 
 	auto height_px = CameraPreviewVariables::CreateStringWithPrecision((int)m_CameraControl->GetHeight(), 0);
-	m_CameraROIToolsControls->height_px->SetValue(height_px);
+	m_CameraROIToolsControls->height_px->ChangeValue(height_px);
+
+	// Apply all four values to the camera once
+	wxCommandEvent applyEvt(wxEVT_TEXT_ENTER, MainFrameVariables::ID::RIGHT_CAM_ROI_WIDTH_TXT_CTRL);
+	ProcessEvent(applyEvt);
 }
 
 auto cMain::OnBackgroundSubtractionCheckBox(wxCommandEvent& evt) -> void
@@ -12914,7 +12530,7 @@ void cMain::AddTransformationTools(const wxSize& size)
 			"Rot CCW",
 			toolBitmap,
 			wxNullBitmap,
-			"Rotate 90° CCW (Ctrl+Shift+R)"
+			"Rotate 90 deg CCW (Ctrl+Shift+R)"
 		);
 	}
 
@@ -12942,7 +12558,7 @@ void cMain::AddTransformationTools(const wxSize& size)
 			"Rot CW",
 			toolBitmap,
 			wxNullBitmap,
-			"Rotate 90° CW (Ctrl+R)"
+			"Rotate 90 deg CW (Ctrl+R)"
 		);
 	}
 
@@ -13250,7 +12866,7 @@ auto cMain::HandleCameraDisconnected() -> void
 
 	// 3) Disable all UI that assumes a live camera
 
-	// Reuse what you already have for “no camera initialized”
+	// Reuse what you already have for "no camera initialized"
 	DisableControlsAfterUnsuccessfulCameraInitialization();
 
 	if (m_CameraTelemetryPanel)

@@ -145,7 +145,7 @@ namespace CameraTest
 		{
 			std::ostringstream os;
 			os << "exposure " << FormatNumber(p.exposure_ms) << " ms";
-			if (p.temperature_c) os << ", T " << FormatNumber(*p.temperature_c, 1) << " \xC2\xB0" "C";
+			if (p.temperature_c) os << ", T " << FormatNumber(*p.temperature_c, 1) << " degC";
 			if (p.gain) os << ", gain " << *p.gain;
 			if (p.read_mode) os << ", read mode " << *p.read_mode;
 			if (p.repeat) os << ", repeat " << *p.repeat;
@@ -254,7 +254,7 @@ namespace CameraTest
 		static const std::vector<ParamInfo> params
 		{
 			{ Param::ExposureMS,   "exposure_ms",   "Exposure [ms]",          "log 1 300000 12   |   0.1, 1, 10, 100" },
-			{ Param::TemperatureC, "temperature_c", "Sensor temperature [\xC2\xB0" "C]", "-10, 0, 10   |   step -10 10 5" },
+			{ Param::TemperatureC, "temperature_c", "Sensor temperature [degC]", "-10, 0, 10   |   step -10 10 5" },
 			{ Param::Gain,         "gain",          "Gain",                   "0, 10, 20" },
 			{ Param::ReadMode,     "read_mode",     "Read mode",              "0, 1" },
 			{ Param::Repeat,       "repeat",        "Repeat",                 "3   (= repeat 3 times)" },
@@ -539,7 +539,7 @@ namespace CameraTest
 					hasExposureLoop = true;
 					break;
 				case Param::TemperatureC:
-					if (v < -60.0 || v > 60.0) { error = "Temperature " + FormatNumber(v) + " \xC2\xB0" "C is out of range (-60..60)."; return false; }
+					if (v < -60.0 || v > 60.0) { error = "Temperature " + FormatNumber(v) + " degC is out of range (-60..60)."; return false; }
 					break;
 				case Param::Gain:
 					if (caps.max_gain < 0) { error = "This camera has no adjustable gain - remove the Gain loop."; return false; }
@@ -813,8 +813,8 @@ namespace CameraTest
 			}
 
 			std::ostringstream phase;
-			phase << "Waiting for sensor temperature " << FormatNumber(target, 1) << " \xC2\xB0" "C (now "
-				<< (std::isfinite(t) ? FormatNumber(t, 2) : std::string("?")) << " \xC2\xB0" "C";
+			phase << "Waiting for sensor temperature " << FormatNumber(target, 1) << " degC (now "
+				<< (std::isfinite(t) ? FormatNumber(t, 2) : std::string("?")) << " degC";
 			if (stableSince)
 				phase << ", stable for " << FormatDuration(std::chrono::duration<double>(now - *stableSince).count())
 				<< " of " << FormatDuration(stableNeeded.count());

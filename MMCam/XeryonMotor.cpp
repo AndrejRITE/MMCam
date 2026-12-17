@@ -1,4 +1,4 @@
-﻿#include "XeryonMotor.h"
+#include "XeryonMotor.h"
 
 XeryonMotor::XeryonMotor()
 {

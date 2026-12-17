@@ -193,7 +193,7 @@ auto cCameraTestDialog::CreateControls() -> void
 			auto* g = new wxFlexGridSizer(2, FromDIP(4), FromDIP(8));
 			auto* sb = temp->GetStaticBox();
 
-			g->Add(new wxStaticText(sb, wxID_ANY, "Tolerance [°C]"), 0, wxALIGN_CENTER_VERTICAL);
+			g->Add(new wxStaticText(sb, wxID_ANY, "Tolerance [degC]"), 0, wxALIGN_CENTER_VERTICAL);
 			m_TempTolerance = new wxSpinCtrlDouble(sb, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(90, -1)), wxSP_ARROW_KEYS, 0.05, 10.0, 0.3, 0.05);
 			g->Add(m_TempTolerance);
 
@@ -831,7 +831,7 @@ auto cCameraTestDialog::OnProgress(wxThreadEvent& evt) -> void
 	m_Status->SetLabel(U(p.phase));
 	m_PointText->SetLabel(wxString::Format("Point %zu of %zu: %s\nFrames saved %zu of %zu%s",
 		p.point_index + 1, p.point_count, U(p.point_text), p.frames_done, p.frames_total,
-		std::isfinite(p.sensor_temperature_c) ? wxString::Format("   -   sensor %.2f °C", p.sensor_temperature_c) : wxString()));
+		std::isfinite(p.sensor_temperature_c) ? wxString::Format("   -   sensor %.2f degC", p.sensor_temperature_c) : wxString()));
 
 	if (p.has_frame_stats)
 		m_FrameStats->SetLabel(wxString::Format("Last frame: mean %.1f   std %.2f   min %u   max %u\n%s",

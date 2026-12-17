@@ -58,7 +58,7 @@ public:
     auto GetSerialNumber() const -> std::string { return m_CameraSerialNumber; };
 
     // Optional: start/stop continuous acquisition around a capture loop.
-    // Defaults are safe no-ops so other cameras don’t break.
+    // Defaults are safe no-ops so other cameras don't break.
     virtual auto BeginContinuousAcquisition() -> bool { return true; }
     virtual auto EndContinuousAcquisition() -> void {}
 

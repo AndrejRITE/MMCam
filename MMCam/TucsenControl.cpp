@@ -247,7 +247,7 @@ auto TucsenControl::GetImage() -> unsigned short*
         return nullptr;
     }
 
-    // Buffer layout: header (usHeader bytes) + image (uiImgSize) + reserved (uiHstSize) — use offset to image. :contentReference[oaicite:16]{index=16}
+    // Buffer layout: header (usHeader bytes) + image (uiImgSize) + reserved (uiHstSize) - use offset to image. :contentReference[oaicite:16]{index=16}
     const auto* raw = static_cast<const std::uint8_t*>(m_frame.pBuffer);
     const auto* img = raw ? (raw + m_frame.usHeader) : nullptr;
 
@@ -261,7 +261,7 @@ auto TucsenControl::GetImage() -> unsigned short*
         m_ImageBufferElems = elems;
     }
 
-    // SDK delivers 8/16; we requested “USUAl”. For RAW16, ucElemBytes==2.
+    // SDK delivers 8/16; we requested "USUAl". For RAW16, ucElemBytes==2.
     if (img && m_ImageBuffer) {
         const size_t bytes = elems * sizeof(unsigned short);
         // Only copy if the SDK frame really holds that many 16-bit samples
@@ -305,10 +305,10 @@ auto TucsenControl::SetExposureTime(int exposure_us) -> void
 
 auto TucsenControl::SetSensorTemperature(const double requiredTemperature) -> void
 {
-    // Manual states 0..100 maps to –50..+50 °C. Clamp and convert. :contentReference[oaicite:18]{index=18}
+    // Manual states 0..100 maps to -50..+50 degC. Clamp and convert. :contentReference[oaicite:18]{index=18}
     double target = std::clamp(requiredTemperature, -50.0, 50.0);
 
-    const int sdkVal = static_cast<int>(target + 50.0); // –50->0, +50->100
+    const int sdkVal = static_cast<int>(target + 50.0); // -50->0, +50->100
     auto ret = TUCAM_Capa_SetValue(m_opCam.hIdxTUCam, TUIDC_ENABLETEC, 1);
     ret = TUCAM_Prop_SetValue(m_opCam.hIdxTUCam, TUIDP_TEMPERATURE_TARGET, sdkVal);
 }

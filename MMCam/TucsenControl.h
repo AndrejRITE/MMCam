@@ -87,7 +87,7 @@ private:
     std::unique_ptr<unsigned short[]> m_ImageBuffer{};
     size_t        m_ImageBufferElems{ 0 };
 
-    // Last read sensor temperature (°C)
+    // Last read sensor temperature (degC)
     double        m_SensorTemperature{ 0.0 };
 
     double m_ExposureStep{};

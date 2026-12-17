@@ -231,7 +231,7 @@ void cCameraTelemetryPanel::OnPaint(wxPaintEvent& event)
 	}
 
 	const wxString temperatureText = latestTemperatureAvailable
-		? wxString::Format(wxT("%.2f °C"), latestTemperature)
+		? wxString::Format(wxT("%.2f degC"), latestTemperature)
 		: wxString(wxT("Temperature N/A"));
 
 	const wxString powerText = latestPowerAvailable
@@ -330,7 +330,7 @@ void cCameraTelemetryPanel::OnPaint(wxPaintEvent& event)
 	/*
 		Calculate a stable, slightly padded temperature range.
 
-		Power always uses 0–100 %, so only the left axis needs dynamic scaling.
+		Power always uses 0-100 %, so only the left axis needs dynamic scaling.
 	*/
 	bool haveTemperature = false;
 	double minTemperature = 0.0;
@@ -847,7 +847,7 @@ void cCameraTelemetryPanel::OnPaint(wxPaintEvent& event)
 				(
 					wxString::Format
 					(
-						wxT("Temperature: %.2f °C"),
+						wxT("Temperature: %.2f degC"),
 						hoveredSample->temperatureDegC
 					)
 				);
@@ -1127,7 +1127,7 @@ void cCameraTelemetryPanel::OnPaint(wxPaintEvent& event)
 	dc.SetFont(smallFont);
 
 	const wxString temperatureAxisCaption =
-		wxT("Temperature [°C]");
+		wxT("Temperature [degC]");
 
 	const wxString powerAxisCaption =
 		wxT("Power utilization [%]");

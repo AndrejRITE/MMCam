@@ -545,8 +545,8 @@ namespace MainFrameVariables
 		std::unique_ptr<wxTextCtrl> thresholdTxtCtrl{};
 		std::unique_ptr<wxTextCtrl> neighborRadiusTxtCtrl{};
 		std::unique_ptr<wxChoice> outputFormatChoice{};
-		std::unique_ptr<wxBitmapButton> resetBtn{};
-		std::unique_ptr<wxBitmapButton> exportBtn{};
+		std::unique_ptr<wxButton> resetBtn{};
+		std::unique_ptr<wxButton> exportBtn{};
 		std::unique_ptr<wxStaticText> statusText{};
 
 		auto EnableAllControls(const bool enable = true) -> void
@@ -568,7 +568,7 @@ namespace MainFrameVariables
 		std::unique_ptr<wxTextCtrl> startX_px{}, startY_px{};
 		std::unique_ptr<wxTextCtrl> width_px{}, height_px{};
 
-		std::unique_ptr<wxBitmapButton> refresh{};
+		std::unique_ptr<wxButton> refresh{};
 
 		auto EnableStartPositionControls(const bool enable = true) -> void
 		{
@@ -615,7 +615,7 @@ namespace MainFrameVariables
 		wxTextCtrl* circleMeshCentreXTxtCtrl{}, * circleMeshCentreYTxtCtrl{};
 		std::unique_ptr<wxTextCtrl> annulusCenterXTxtCtrl{}, annulusCenterYTxtCtrl{}, annulusR1TxtCtrl{}, annulusR2TxtCtrl{};
 		std::unique_ptr<wxListCtrl> annulusListCtrl{};
-		std::unique_ptr<wxBitmapButton> addAnnulusToListBtn{}, removeAnnulusFromListBtn{};
+		std::unique_ptr<wxButton> addAnnulusToListBtn{}, removeAnnulusFromListBtn{};
 	};
 
 	struct StepperControl
@@ -2131,7 +2131,7 @@ private:
 	// --- Cooling state ---
 	bool   m_IsCoolingDown{ false };
 	double m_TargetSensorTempDegC{ 0.0 };
-	double m_TempReachedToleranceDegC{ 0.2 }; // adjust as you like (0.2–0.5 is typical)
+	double m_TempReachedToleranceDegC{ 0.2 }; // adjust as you like (0.2-0.5 is typical)
 
 	// Transformation
 	enum class Rotation90 { None, CW, CCW };
@@ -2514,7 +2514,7 @@ protected:
 			if (!cam->IsConnected())
 			{
 				wxThreadEvent evt(wxEVT_THREAD, MainFrameVariables::ID::THREAD_TEMPERATURE);
-				// Use a sentinel: power_utilization_pct = -999 to mean “disconnected”
+				// Use a sentinel: power_utilization_pct = -999 to mean "disconnected"
 				MainFrameVariables::TelemetryData td{};
 				td.temperature_degC = 0.0;
 				td.supply_voltage_V = 0.0;

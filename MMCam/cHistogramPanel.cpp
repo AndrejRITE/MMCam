@@ -657,7 +657,7 @@ void cHistogramPanel::DrawHoverReadout(wxGraphicsContext* gc)
 	wxFont font = GetFont().Bold();
 	font.SetPointSize(8);
 	gc->SetFont(font, *wxWHITE);
-	const wxString text = wxString::Format("%s  →  %s px",
+	const wxString text = wxString::Format("%s  ->  %s px",
 		HistogramPanelVariables::FormatNumber(v), HistogramPanelVariables::FormatNumber((long long)count));
 	wxDouble tw{}, th{};
 	gc->GetTextExtent(text, &tw, &th);

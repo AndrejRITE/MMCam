@@ -369,7 +369,7 @@ void cCamPreview::CalculateJetColormapPixelRGB
 		// Blue ramping up
 		r = 0;
 		g = 0;
-		b = static_cast<unsigned char>(131.48f + norm / t1 * (255.0f - 131.48f)); // 255 * 0.51563 ≈ 131.48
+		b = static_cast<unsigned char>(131.48f + norm / t1 * (255.0f - 131.48f)); // 255 * 0.51563 ~= 131.48
 	}
 	else if (norm < t2)
 	{
@@ -1051,8 +1051,8 @@ auto cCamPreview::DrawAnnulus(wxGraphicsContext* gc) -> void
 	{
 		const double crossSize = 10.0; // in pixels, adjust based on zoom if needed
 
-		// Compute 45° rotated cross points
-		const double offset = crossSize / std::sqrt(2.0); // diagonal offset for 45° lines
+		// Compute 45 deg rotated cross points
+		const double offset = crossSize / std::sqrt(2.0); // diagonal offset for 45 deg lines
 
 		wxPoint2DDouble p1(centerX - offset, centerY - offset);
 		wxPoint2DDouble p2(centerX + offset, centerY + offset);
@@ -1238,7 +1238,7 @@ auto cCamPreview::DrawImageStatistics(wxGraphicsContext* gc) -> void
 		gc->SetFont(labelFont, labelColour);
 		gc->DrawText(label, x + pad, rowY);
 
-		// Highlight non-zero clipping counts — they usually mean the exposure needs attention
+		// Highlight non-zero clipping counts - they usually mean the exposure needs attention
 		const bool isClippingRow = (i >= rowCount - 2);
 		const bool alert = isClippingRow &&
 			((i == rowCount - 2 && s.blackClippedPixelsCount > 0) || (i == rowCount - 1 && s.saturatedPixelsCount > 0));
@@ -1478,7 +1478,7 @@ void cCamPreview::DrawFPS(wxGraphicsContext* gc)
 	wxDouble tw{}, th{};
 	gc->GetTextExtent(txt, &tw, &th);
 
-	// Badge rect (top-left) — same look as the statistics badge
+	// Badge rect (top-left) - same look as the statistics badge
 	const wxDouble pad = 8.0;
 	const wxDouble rx = 6.0; // rounded corners
 	wxDouble x = 6.0, y = 6.0;
@@ -1683,7 +1683,7 @@ auto cCamPreview::ResetFPS() -> void
 {
 	m_FPSInstant = 0.0;
 	m_FPSEMA = 0.0;
-	m_LastFrameTS = {};      // important: prevents the next dt from spanning “stopped” time
+	m_LastFrameTS = {};      // important: prevents the next dt from spanning "stopped" time
 	if (m_ShowFPS) Refresh(); // force redraw so the overlay immediately shows 0
 }
 
@@ -2253,7 +2253,7 @@ auto cCamPreview::DrawScaleBar(wxGraphicsContext* gc_) -> void
 			auto num = [](double v) { return std::fabs(v - std::round(v)) < 1e-9 ? wxString::Format("%.0f", v) : wxString::Format("%g", v); };
 			if (um >= 1e6) return num(um / 1e6) + " m";
 			if (um >= 1e3) return num(um / 1e3) + " mm";
-			if (um >= 1.0) return num(um) + wxString::FromUTF8(" \xC2\xB5m");
+			if (um >= 1.0) return num(um) + " um";
 			return num(um * 1e3) + " nm";
 		};
 	const wxString label = formatLength(scaleUm);
@@ -2292,7 +2292,7 @@ namespace
 	{
 		if (!std::isfinite(px)) return "n/a";
 		const double v = umPerPx > 0.0 ? px * umPerPx : px;
-		const wxString unit = umPerPx > 0.0 ? wxString::FromUTF8("\xC2\xB5m") : wxString("px");
+		const wxString unit = umPerPx > 0.0 ? wxString("um") : wxString("px");
 		const double a = std::abs(v);
 		const wxString num = a >= 1000.0 ? CameraPreviewVariables::FormatWithThousandsDelimiter(std::llround(v), ",")
 			: a >= 100.0 ? wxString::Format("%.1f", v) : a >= 10.0 ? wxString::Format("%.2f", v) : wxString::Format("%.3f", v);
@@ -2404,7 +2404,7 @@ auto cCamPreview::DrawSpotOverlay(wxGraphicsContext* gc) -> void
 		DrawPillLabel(gc, "EE80 " + FormatLength(r.ee80, um), cx + rEE80 * diag + 6.0, cy + rEE80 * diag + 2.0, kSpotEE80);
 	if (rD4s >= 20.0 && rD4s - std::max(rHew, rEE80) > 14.0)
 	{
-		const wxString text = wxString::FromUTF8("D4σ ") + FormatLength(r.d4SigmaMajor, um) + " x " + FormatLength(r.d4SigmaMinor, um);
+		const wxString text = wxString("D4sigma ") + FormatLength(r.d4SigmaMajor, um) + " x " + FormatLength(r.d4SigmaMinor, um);
 		gc->SetFont(wxFont(8, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD), kSpotD4s);
 		wxDouble tw{}, th{};
 		gc->GetTextExtent(text, &tw, &th);
@@ -2487,14 +2487,14 @@ auto cCamPreview::DrawSpotAnalysisCard(wxGraphicsContext* gc) -> void
 	if (r.valid)
 	{
 		pairRows.push_back({ "FWHM", r.fwhmXValid ? FormatLength(r.fwhmX, um) : wxString("n/a"), r.fwhmYValid ? FormatLength(r.fwhmY, um) : wxString("n/a"), white });
-		pairRows.push_back({ wxString::FromUTF8("D4\xCF\x83"), FormatLength(r.d4SigmaX, um), FormatLength(r.d4SigmaY, um), white });
+		pairRows.push_back({ wxString("D4sigma"), FormatLength(r.d4SigmaX, um), FormatLength(r.d4SigmaY, um), white });
 		pairRows.push_back({ "Centroid [px]", wxString::Format("%.1f", r.centroidX), wxString::Format("%.1f", r.centroidY), white });
 
-		singleRows.push_back({ wxString::FromUTF8("HEW (EE50 \xC3\x98)"), FormatLength(r.hew, um), {}, kSpotHEW });
-		singleRows.push_back({ wxString::FromUTF8("EE80 \xC3\x98"), FormatLength(r.ee80, um), {}, kSpotEE80 });
-		singleRows.push_back({ "Ellipticity", wxString::Format(wxString::FromUTF8("%.2f  at %.0f\xC2\xB0"), r.ellipticity, r.angleDeg), {}, white });
+		singleRows.push_back({ wxString("HEW (EE50 diam.)"), FormatLength(r.hew, um), {}, kSpotHEW });
+		singleRows.push_back({ wxString("EE80 diam."), FormatLength(r.ee80, um), {}, kSpotEE80 });
+		singleRows.push_back({ "Ellipticity", wxString::Format("%.2f  at %.0f deg", r.ellipticity, r.angleDeg), {}, white });
 		singleRows.push_back({ "Peak above bg", FormatCount(r.peak) + "  (raw " + FormatCount(r.peakRaw) + ")", {}, white });
-		singleRows.push_back({ "Background", wxString::Format(wxString::FromUTF8("%.1f \xC2\xB1 %.1f"), r.background, r.noise), {}, white });
+		singleRows.push_back({ "Background", wxString::Format("%.1f +/- %.1f", r.background, r.noise), {}, white });
 		singleRows.push_back({ "SNR", FormatCount(r.snr), {}, r.snr < 10.0 ? amber : white });
 		singleRows.push_back({ "Integrated", FormatCount(r.integrated) + " counts", {}, white });
 		singleRows.push_back({ "Saturated", FormatCount(r.saturatedPixels) + " px", {}, r.saturatedPixels > 0 ? red : white });
@@ -2525,7 +2525,7 @@ auto cCamPreview::DrawSpotAnalysisCard(wxGraphicsContext* gc) -> void
 	if (hasStatus)
 	{
 		gc->SetFont(labelFont, r.valid ? amber : red);
-		gc->DrawText(wxString::FromUTF8("\xE2\x9A\xA0 ") + wxString(r.status), x + pad, cy);
+		gc->DrawText(wxString("(!) ") + wxString(r.status), x + pad, cy);
 		cy += rowH;
 	}
 
@@ -2662,8 +2662,8 @@ auto cCamPreview::DrawSpotAnalysisCard(wxGraphicsContext* gc) -> void
 	// Footer: scale used and the copy hint (confirms for a moment after Ctrl+C)
 	cy += 6.0;
 	const bool justCopied = (wxGetLocalTimeMillis() - m_SpotCopiedAt) < 2000;
-	wxString footer = um > 0.0 ? wxString::Format(wxString::FromUTF8("1 px = %.3f \xC2\xB5m"), um) : wxString("Pixel size not set");
-	footer += justCopied ? wxString::FromUTF8("   \xE2\x9C\x93 Copied") : wxString("   Ctrl+Shift+C copies");
+	wxString footer = um > 0.0 ? wxString::Format("1 px = %.3f um", um) : wxString("Pixel size not set");
+	footer += justCopied ? wxString("   Copied!") : wxString("   Ctrl+Shift+C copies");
 	gc->SetFont(labelFont, justCopied ? kSpotX : muted);
 	gc->DrawText(footer, x + pad, cy);
 

@@ -485,7 +485,7 @@ void CrossHairTool::DrawProfilePanel(wxGraphicsContext* gc, const ProfileCache& 
 
 	// Title and scale labels
 	const wxString title = (alongRow ? wxString("Row ") : wxString("Column ")) + FormatThousands(centre + 1) +
-		(averaged ? wxString::FromUTF8("  \xC2\xB7  avg ") + wxString::Format("%d px", cache.last - cache.first + 1) : wxString());
+		(averaged ? wxString("  |  avg ") + wxString::Format("%d px", cache.last - cache.first + 1) : wxString());
 	const wxString hiText = FormatProfileValue(hi, averaged && m_AdaptiveScaling);
 	const wxString loText = FormatProfileValue(lo, averaged && m_AdaptiveScaling);
 	wxDouble hw{}, hh{}, lw{}, lh{};

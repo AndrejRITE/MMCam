@@ -77,7 +77,7 @@ namespace CameraTestAnalysis
 
 	struct ConditionResult
 	{
-		std::string name{};              // "T -10 °C, gain 0, read mode 16 bit"
+		std::string name{};              // "T -10 C, gain 0, read mode 16 bit" (with a degree sign: shown only in the HTML report)
 		std::optional<double> temperature_set_c{};
 		std::optional<int> gain{};
 		std::optional<int> read_mode{};
